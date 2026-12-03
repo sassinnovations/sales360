@@ -7,7 +7,7 @@ import { saveScoreFeedback } from "@/lib/actions/assistant";
 import { getCurrentUser } from "@/lib/auth";
 import { band, formatWhen } from "@/lib/format";
 import { canAccess, canWrite } from "@/lib/permissions";
-import { accountsFor, getLead, settingList, stagesFor, timeline, usersInTenant } from "@/lib/queries";
+import { accountsFor, getLead, settingList, stagesFor, timeline, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
 
 export const instant = false;
@@ -27,7 +27,7 @@ export default async function LeadDetail({
   const sp = await searchParams;
   const reasons = JSON.parse(String(lead.scoreReasons || "[]")) as string[];
   const history = await timeline(user, "lead", id);
-  const people = await usersInTenant(user.tenantId);
+  const people = user.role === "bdm" ? [{ id: user.id, name: user.name }] : await usersForPicker(user.tenantId);
   const sources = await settingList(user.tenantId, "lead_sources", []);
   const accounts = await accountsFor(user);
   const stage = (await stagesFor(user.tenantId)).find((item) => item.kind === "open");

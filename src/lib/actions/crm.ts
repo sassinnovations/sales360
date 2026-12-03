@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { one, run, transaction } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canWrite } from "@/lib/permissions";
+import { leadOwnerFor } from "@/lib/access-policy";
 import { findDuplicateLead, getLead, settingList } from "@/lib/queries";
 import { audit, changed, nid, notify, nowIso } from "@/lib/records";
 import { scoreLead } from "@/lib/score";
@@ -36,7 +37,7 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
   const source = text(formData.get("source"));
   const status = text(formData.get("status")) || "New";
   const title = text(formData.get("title"));
-  const ownerId = text(formData.get("ownerId")) || user.id;
+  const ownerId = leadOwnerFor(user.role, text(formData.get("ownerId")), user.id);
   const notes = text(formData.get("notes"));
   const fields: Record<string, string> = {};
   if (!firstName) fieldError(fields, "firstName", "Enter a first name.");

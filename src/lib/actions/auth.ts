@@ -16,6 +16,7 @@ import {
   tooManyAttempts,
   writeSession,
 } from "@/lib/auth";
+import { demoLoginBlocked } from "@/lib/access-policy";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { canGrantRole } from "@/lib/permissions";
 import { activeUsersByEmail, tenantBySlug } from "@/lib/queries";
@@ -38,6 +39,7 @@ export async function login(_prev: ActionState, formData: FormData): Promise<Act
   const email = text(formData.get("email")).toLowerCase();
   const password = text(formData.get("password"));
   if (!email || !password) return { error: "Enter your email and password." };
+  if (demoLoginBlocked(email)) return { error: "Invalid email or password." };
   if (await tooManyAttempts(email)) return { error: "Too many attempts. Try again in a few minutes." };
   const matches = (await activeUsersByEmail(email)).filter(
     (user) => user.status === "active" && verifyPassword(password, user.passwordHash),

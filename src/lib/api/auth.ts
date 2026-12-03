@@ -1,5 +1,6 @@
 import { one, run } from "@/db";
 import { MFA, PREAUTH, SESSION, clearAttempts, clearAuthCookie, currentSessionToken, readCookie, recordAttempt, setAuthCookie, tooManyAttempts, writeSession } from "@/lib/auth";
+import { demoLoginBlocked } from "@/lib/access-policy";
 import { verifyPassword } from "@/lib/password";
 import { activeUsersByEmail } from "@/lib/queries";
 import { audit, nowIso } from "@/lib/records";
@@ -34,6 +35,7 @@ export async function loginApi(body: Record<string, unknown>) {
   const email = String(body.email ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");
   if (!email || !password) return json({ error: "Enter your email and password." }, 400);
+  if (demoLoginBlocked(email)) return json({ error: "Invalid email or password." }, 401);
   if (await tooManyAttempts(email)) return json({ error: "Too many attempts. Try again in a few minutes." }, 429);
   const matches = (await activeUsersByEmail(email)).filter((user) => user.status === "active" && verifyPassword(password, user.passwordHash));
   if (!matches.length) {

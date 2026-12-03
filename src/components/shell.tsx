@@ -91,7 +91,7 @@ export function Shell({
   return (
     <div className="shell">
       <aside className={`sidebar ${open ? "open" : ""}`}>
-        <Link href="/dashboard" className="brand">
+        <Link href="/dashboard" className="brand" prefetch={false}>
           <div className="mark">A</div>
           <div>
             <strong>AI Sales360</strong>
@@ -109,6 +109,7 @@ export function Shell({
                     key={`${item.href}-${item.label}`}
                     href={item.href}
                     className="nav-link"
+                    prefetch={false}
                     aria-current={current(pathname, item.href) ? "page" : undefined}
                     onClick={() => setOpen(false)}
                   >
@@ -144,7 +145,7 @@ export function Shell({
           </form>
           <div className="top-end">
           <span className="range-chip">Last 30 days</span>
-          <Link className="icon-btn" href="/notifications" aria-label={unread ? `${unread} unread alerts` : "Alerts"}>
+          <Link className="icon-btn" href="/notifications" prefetch={false} aria-label={unread ? `${unread} unread alerts` : "Alerts"}>
             <Icon name="bell" />
             {unread ? <span className="badge">{unread}</span> : null}
           </Link>

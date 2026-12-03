@@ -2,11 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EntityForm } from "@/components/entity-form";
 import { Notice, PageHeader, Pill } from "@/components/ui";
+import { normalizeLeadStatus } from "@/lib/access-policy";
 import { saveLead } from "@/lib/actions/crm";
 import { getCurrentUser } from "@/lib/auth";
 import { formatDate, initials } from "@/lib/format";
 import { canAccess, canWrite } from "@/lib/permissions";
-import { leadStatusCounts, listLeads, settingList, usersInTenant } from "@/lib/queries";
+import { leadStatusCounts, listLeads, settingList, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
 
 export const instant = false;
@@ -19,11 +20,14 @@ export default async function LeadsPage({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "leads")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const status = q(sp.status);
-  const data = await listLeads(user, { q: q(sp.q), status, sort: q(sp.sort), page: Number(q(sp.page) || 1) });
-  const sources = await settingList(user.tenantId, "lead_sources", []);
-  const people = await usersInTenant(user.tenantId);
-  const counts = await leadStatusCounts(user);
+  const requested = q(sp.status);
+  const status = normalizeLeadStatus(requested).ok ? requested : undefined;
+  const [data, sources, counts] = await Promise.all([
+    listLeads(user, { q: q(sp.q), status, sort: q(sp.sort), page: Number(q(sp.page) || 1) }),
+    settingList(user.tenantId, "lead_sources", []),
+    leadStatusCounts(user),
+  ]);
+  const people = user.role === "bdm" ? [{ id: user.id, name: user.name }] : await usersForPicker(user.tenantId);
   const countOf = (name: string) => Number(counts.find((row) => row.status === name)?.count ?? 0);
   const total = counts.reduce((sum, row) => sum + Number(row.count), 0);
   const chips = [
