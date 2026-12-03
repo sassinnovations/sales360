@@ -9,7 +9,7 @@ export const instant = false;
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
   const term = q((await searchParams).q);
-  const results = term ? searchAll(user, term) : [];
+  const results = term ? await searchAll(user, term) : [];
   return (
     <div className="stack">
       <PageHeader eyebrow="Workspace" title="Search" />

@@ -21,7 +21,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
   const user = await getCurrentUser();
   if (!canAccess(user.role, "requirements")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listRequirements(user, { q: q(sp.q), status: q(sp.status) });
+  const rows = await listRequirements(user, { q: q(sp.q), status: q(sp.status) });
   const showRates = canSeeCandidateRates(user.role);
   return (
     <div className="stack">
@@ -50,8 +50,8 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
     label: item
   }))
 },
-            { name: "accountId", label: "Client", type: "select",  options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
-            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: usersInTenant(user.tenantId).map((person) => ({ value: person.id, label: person.name })) },
+            { name: "accountId", label: "Client", type: "select",  options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
+            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: (await usersInTenant(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
             { name: "status", label: "Status", type: "select", defaultValue: "Open", options: STATUSES.map((item) => ({ value: item, label: item })) },
             { name: "skills", label: "Skills" },
             { name: "experience", label: "Experience" },

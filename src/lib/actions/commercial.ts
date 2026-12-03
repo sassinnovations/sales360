@@ -24,7 +24,7 @@ export async function saveProposal(_prev: ActionState, formData: FormData): Prom
   const rates = formData.getAll("rate").map((value) => numberValue(value));
   const fields: Record<string, string> = {};
   if (!name) fieldError(fields, "name", "Proposal name is required.");
-  const account = one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
+  const account = await one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
   if (!account) fieldError(fields, "accountId", "Choose an account.");
   if (!valid) fieldError(fields, "validUntil", "Validity date is required.");
   if (discount < 0 || discount > 100) fieldError(fields, "discountPct", "Discount must be between 0 and 100.");
@@ -45,17 +45,17 @@ export async function saveProposal(_prev: ActionState, formData: FormData): Prom
   const id = text(formData.get("id"));
   const proposalId = id || nid("prop");
   if (id) {
-    const current = one<{ status: string }>(`select status from proposals where id = ? and tenant_id = ?`, id, user.tenantId);
+    const current = await one<{ status: string }>(`select status from proposals where id = ? and tenant_id = ?`, id, user.tenantId);
     if (!current) return { error: "That proposal is not available." };
     if (current.status === "Approved" || current.status === "Sent" || current.status === "Accepted") {
       return { error: "This version is locked. Create a new proposal for the next revision." };
     }
   }
   try {
-  transaction(() => {
+  await transaction(async () => {
     if (id) {
       const ok = changed(
-        run(
+        await run(
           `update proposals set name = ?, account_id = ?, opportunity_id = ?, status = ?, valid_until = ?, discount_pct = ?, tax_pct = ?, notes = ?, updated_at = ?, version = version + 1
            where id = ? and tenant_id = ? and version = ?`,
           name,
@@ -73,9 +73,9 @@ export async function saveProposal(_prev: ActionState, formData: FormData): Prom
         ),
       );
       if (!ok) throw new Error("CONFLICT");
-      run(`delete from proposal_items where proposal_id = ?`, id);
+      await run(`delete from proposal_items where proposal_id = ?`, id);
     } else {
-      run(
+      await run(
         `insert into proposals (id, tenant_id, opportunity_id, account_id, name, status, currency, valid_until, discount_pct, tax_pct, owner_id, version_no, notes, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1)`,
         proposalId,
@@ -94,8 +94,8 @@ export async function saveProposal(_prev: ActionState, formData: FormData): Prom
         now,
       );
     }
-    lines.forEach((line, index) => {
-      run(
+    for (const [index, line] of lines.entries()) {
+      await run(
         `insert into proposal_items (id, proposal_id, description, quantity, rate, position) values (?, ?, ?, ?, ?, ?)`,
         nid("pi"),
         proposalId,
@@ -104,12 +104,12 @@ export async function saveProposal(_prev: ActionState, formData: FormData): Prom
         line.rate,
         index + 1,
       );
-    });
+    }
   });
   } catch {
     return { error: CONFLICT };
   }
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "proposal",
@@ -125,14 +125,14 @@ export async function approveProposal(formData: FormData) {
   if (!canApprove(user.role)) redirect("/proposals");
   const id = text(formData.get("id"));
   const ok = changed(
-    run(
+    await run(
       `update proposals set status = 'Approved', updated_at = ?, version = version + 1 where id = ? and tenant_id = ? and status = 'Internal Review'`,
       nowIso(),
       id,
       user.tenantId,
     ),
   );
-  if (ok) audit({ tenantId: user.tenantId, actorId: user.id, action: "approve", recordType: "proposal", recordId: id, summary: "Approved a proposal for external send." });
+  if (ok) await audit({ tenantId: user.tenantId, actorId: user.id, action: "approve", recordType: "proposal", recordId: id, summary: "Approved a proposal for external send." });
   redirect(`/proposals/${id}?notice=${ok ? "Proposal approved" : "This proposal is not waiting for approval"}`);
 }
 
@@ -140,7 +140,7 @@ export async function markProposalSent(formData: FormData) {
   const user = await getCurrentUser();
   if (!canWrite(user.role, "proposals")) redirect("/proposals");
   const id = text(formData.get("id"));
-  const proposal = one<{ status: string; discountPct: number }>(
+  const proposal = await one<{ status: string; discountPct: number }>(
     `select status, discount_pct as discountPct from proposals where id = ? and tenant_id = ?`,
     id,
     user.tenantId,
@@ -157,8 +157,8 @@ export async function markProposalSent(formData: FormData) {
   }
   const allowed = proposal.status === "Approved" || (proposal.status === "Draft" && proposal.discountPct <= user.approvalDiscountPct) || proposal.status === "Internal Review" && proposal.discountPct <= user.approvalDiscountPct;
   if (!allowed) redirect(`/proposals/${id}?notice=This proposal cannot be sent from its current status`);
-  run(`update proposals set status = 'Sent', updated_at = ?, version = version + 1 where id = ? and tenant_id = ?`, nowIso(), id, user.tenantId);
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "send", recordType: "proposal", recordId: id, summary: "Marked the proposal as sent." });
+  await run(`update proposals set status = 'Sent', updated_at = ?, version = version + 1 where id = ? and tenant_id = ?`, nowIso(), id, user.tenantId);
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "send", recordType: "proposal", recordId: id, summary: "Marked the proposal as sent." });
   redirect(`/proposals/${id}?notice=Proposal marked sent`);
 }
 
@@ -171,7 +171,7 @@ export async function saveContract(_prev: ActionState, formData: FormData): Prom
   const end = text(formData.get("endDate"));
   const fields: Record<string, string> = {};
   if (!name) fieldError(fields, "name", "Contract name is required.");
-  const account = one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
+  const account = await one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
   if (!account) fieldError(fields, "accountId", "Choose an account.");
   if (!start || !end) fieldError(fields, "startDate", "Effective dates are required.");
   if (start && end && end < start) fieldError(fields, "endDate", "End date cannot precede the effective date.");
@@ -179,7 +179,7 @@ export async function saveContract(_prev: ActionState, formData: FormData): Prom
   const now = nowIso();
   const id = nid("ctr");
   const lead = Number(text(formData.get("renewalLeadDays")) || "30");
-  run(
+  await run(
     `insert into contracts (id, tenant_id, account_id, proposal_id, name, status, start_date, end_date, value, currency, owner_id, renewal_lead_days, notes, created_at, updated_at, version)
      values (?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     id,
@@ -198,14 +198,14 @@ export async function saveContract(_prev: ActionState, formData: FormData): Prom
     now,
   );
   const owner = text(formData.get("ownerId")) || user.id;
-  notify({
+  await notify({
     tenantId: user.tenantId,
     userId: owner,
     title: "Renewal scheduled",
     body: `${name} will remind you ${lead} days before it ends.`,
     href: "/renewals",
   });
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "contract", recordId: id, summary: `Registered contract ${name}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "contract", recordId: id, summary: `Registered contract ${name}.` });
   redirect("/contracts?notice=Contract registered");
 }
 
@@ -220,7 +220,7 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
   if (!subject) fieldError(fields, "subject", "Subject is required.");
   if (!description) fieldError(fields, "description", "Description is required.");
   if (!priority) fieldError(fields, "priority", "Priority is required.");
-  const account = one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
+  const account = await one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
   if (!account) fieldError(fields, "accountId", "Choose an account.");
   const status = text(formData.get("status")) || "New";
   if (status === "Closed" && !text(formData.get("resolution"))) fieldError(fields, "resolution", "Closed cases need a resolution.");
@@ -231,7 +231,7 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
   const id = text(formData.get("id")) || nid("case");
   if (text(formData.get("id"))) {
     const ok = changed(
-      run(
+      await run(
         `update cases set subject = ?, description = ?, category = ?, priority = ?, owner_id = ?, status = ?, resolution = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
         subject,
@@ -249,7 +249,7 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
     );
     if (!ok) return { error: CONFLICT };
   } else {
-    run(
+    await run(
       `insert into cases (id, tenant_id, account_id, contact_id, subject, description, category, priority, owner_id, status, sla_due_at, resolution, created_at, updated_at, version)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       id,
@@ -270,7 +270,7 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
   }
   const note = text(formData.get("note"));
   if (note) {
-    run(
+    await run(
       `insert into case_notes (id, case_id, author_id, body, visibility, created_at) values (?, ?, ?, ?, ?, ?)`,
       nid("cn"),
       id,
@@ -280,7 +280,7 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
       now,
     );
   }
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "case", recordType: "case", recordId: id, summary: `Case ${subject} is ${status}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "case", recordType: "case", recordId: id, summary: `Case ${subject} is ${status}.` });
   redirect(`/cases/${id}?notice=Case saved`);
 }
 
@@ -296,7 +296,7 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
   if (Object.keys(fields).length) return { fieldErrors: fields };
   const id = nid("camp");
   const now = nowIso();
-  run(
+  await run(
     `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, created_at, updated_at, version)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, 1)`,
     id,
@@ -313,14 +313,14 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
   );
   const contacts = formData.getAll("contactId").map((value) => text(value)).filter(Boolean);
   for (const contactId of contacts) {
-    const contact = one<{ consent: string }>(
+    const contact = await one<{ consent: string }>(
       `select consent from contacts where id = ? and tenant_id = ?`,
       contactId,
       user.tenantId,
     );
     if (!contact) continue;
 
-    run(
+    await run(
       `insert into campaign_members
        (id, campaign_id, contact_id, status, stage)
        values (?, ?, ?, ?, ?)`,
@@ -331,7 +331,7 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
       contact.consent === "opted_out" ? "Suppressed" : "New",
     );
   }
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "campaign", recordId: id, summary: `Created campaign ${name}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "campaign", recordId: id, summary: `Created campaign ${name}.` });
   redirect(`/campaigns/${id}?notice=Campaign saved. Opted-out contacts are suppressed.`);
 }
 export async function updateCampaignMemberStage(formData: FormData): Promise<void> {
@@ -348,7 +348,7 @@ export async function updateCampaignMemberStage(formData: FormData): Promise<voi
     return;
   }
 
-  const member = one<{ id: string; campaignId: string }>(
+  const member = await one<{ id: string; campaignId: string }>(
     `select id, campaign_id as campaignId
      from campaign_members
      where id = ?`,
@@ -359,7 +359,7 @@ export async function updateCampaignMemberStage(formData: FormData): Promise<voi
     return;
   }
 
-  const campaign = one<{ id: string }>(
+  const campaign = await one<{ id: string }>(
     `select id
      from campaigns
      where id = ? and tenant_id = ?`,
@@ -371,7 +371,7 @@ export async function updateCampaignMemberStage(formData: FormData): Promise<voi
     return;
   }
 
-  run(
+  await run(
     `update campaign_members
      set stage = ?
      where id = ?`,
@@ -379,7 +379,7 @@ export async function updateCampaignMemberStage(formData: FormData): Promise<voi
     memberId,
   );
 
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "stage",
@@ -412,7 +412,7 @@ export async function updateRenewalStatus(
     return;
   }
 
-  const contract = one<{ id: string }>(
+  const contract = await one<{ id: string }>(
     `select id
      from contracts
      where id = ? and tenant_id = ?`,
@@ -424,7 +424,7 @@ export async function updateRenewalStatus(
     return;
   }
 
-  run(
+  await run(
     `update contracts
      set renewal_status = ?, updated_at = ?, version = version + 1
      where id = ? and tenant_id = ?`,
@@ -436,7 +436,7 @@ export async function updateRenewalStatus(
 
   revalidatePath("/renewals");
 
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "renewal_status",

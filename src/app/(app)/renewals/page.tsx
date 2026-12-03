@@ -17,7 +17,7 @@ export default async function RenewalsPage() {
     redirect("/dashboard?notice=You do not have access to that area");
   }
 
-  const rows = upcomingRenewals(user);
+  const rows = await upcomingRenewals(user);
   const soon = new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString();
 
   return (
