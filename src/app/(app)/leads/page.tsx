@@ -20,10 +20,10 @@ export default async function LeadsPage({
   if (!canAccess(user.role, "leads")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
   const status = q(sp.status);
-  const data = listLeads(user, { q: q(sp.q), status, sort: q(sp.sort), page: Number(q(sp.page) || 1) });
-  const sources = settingList(user.tenantId, "lead_sources", []);
-  const people = usersInTenant(user.tenantId);
-  const counts = leadStatusCounts(user);
+  const data = await listLeads(user, { q: q(sp.q), status, sort: q(sp.sort), page: Number(q(sp.page) || 1) });
+  const sources = await settingList(user.tenantId, "lead_sources", []);
+  const people = await usersInTenant(user.tenantId);
+  const counts = await leadStatusCounts(user);
   const countOf = (name: string) => Number(counts.find((row) => row.status === name)?.count ?? 0);
   const total = counts.reduce((sum, row) => sum + Number(row.count), 0);
   const chips = [

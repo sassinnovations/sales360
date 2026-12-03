@@ -28,7 +28,7 @@ export default async function ReportsPage({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "reports")) redirect("/dashboard?notice=You do not have access to that area");
   const tab = q((await searchParams).tab) || "sales";
-  const data = reports(user);
+  const data = await reports(user);
   const max = Math.max(...data.funnel.map((row) => Number(row.count)), 1);
   const sources = data.sources.map((row, index) => ({
     name: row.source,

@@ -19,7 +19,7 @@ export default async function ProposalDetail({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "proposals")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getProposal(user, id);
+  const data = await getProposal(user, id);
   if (!data) notFound();
   const proposal = data.proposal;
   const subtotal = data.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.rate), 0);

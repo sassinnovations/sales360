@@ -12,8 +12,8 @@ export const instant = false;
 export default async function WorkflowsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
   if (user.role !== "owner" && user.role !== "admin") redirect("/dashboard?notice=You do not have access to that area");
-  const rules = listRules(user.tenantId);
-  const runs = listRuns(user.tenantId);
+  const rules = await listRules(user.tenantId);
+  const runs = await listRuns(user.tenantId);
   const sp = await searchParams;
   return (
     <div className="stack">
@@ -25,7 +25,7 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
         submitLabel="Save inactive rule"
         fields={[
           { name: "name", label: "Name", required: true },
-          { name: "toStage", label: "When stage becomes", type: "select", options: stagesFor(user.tenantId).map((stage) => ({ value: stage.name, label: stage.name })) },
+          { name: "toStage", label: "When stage becomes", type: "select", options: (await stagesFor(user.tenantId)).map((stage) => ({ value: stage.name, label: stage.name })) },
           { name: "subject", label: "Task to create", required: true },
         ]}
       />

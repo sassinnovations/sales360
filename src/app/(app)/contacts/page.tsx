@@ -14,7 +14,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const user = await getCurrentUser();
   if (!canAccess(user.role, "contacts")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listContacts(user, { q: q(sp.q) });
+  const rows = await listContacts(user, { q: q(sp.q) });
   return (
     <div className="stack">
       <PageHeader eyebrow="Sales CRM" title="Contacts" action={canWrite(user.role, "contacts") ? <Link className="btn-primary" href="/contacts?new=1">New contact</Link> : null} />
@@ -26,7 +26,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
           submitLabel="Create contact"
           fields={[
             { name: "name", label: "Name", required: true },
-            { name: "accountId", label: "Account", type: "select", required: true, options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
+            { name: "accountId", label: "Account", type: "select", required: true, options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
             { name: "title", label: "Title" },
             { name: "department", label: "Department" },
             { name: "email", label: "Email", type: "email" },

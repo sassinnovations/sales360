@@ -9,7 +9,7 @@ export const instant = false;
 
 export default async function NotificationsPage() {
   const user = await getCurrentUser();
-  const rows = listNotifications(user);
+  const rows = await listNotifications(user);
   return (
     <div className="stack">
       <PageHeader eyebrow="Workspace" title="Notifications" action={<form action={markAllRead}><button className="btn-ghost">Mark all read</button></form>} />

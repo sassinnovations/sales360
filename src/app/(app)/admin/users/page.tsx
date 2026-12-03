@@ -14,7 +14,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const user = await getCurrentUser();
   if (user.role !== "owner" && user.role !== "admin") redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const people = usersInTenant(user.tenantId);
+  const people = await usersInTenant(user.tenantId);
   const invite = q(sp.invite);
   return (
     <div className="stack">

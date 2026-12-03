@@ -22,15 +22,15 @@ export default async function LeadDetail({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "leads")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const lead = getLead(user, id);
+  const lead = await getLead(user, id);
   if (!lead) notFound();
   const sp = await searchParams;
   const reasons = JSON.parse(String(lead.scoreReasons || "[]")) as string[];
-  const history = timeline(user, "lead", id);
-  const people = usersInTenant(user.tenantId);
-  const sources = settingList(user.tenantId, "lead_sources", []);
-  const accounts = accountsFor(user);
-  const stage = stagesFor(user.tenantId).find((item) => item.kind === "open");
+  const history = await timeline(user, "lead", id);
+  const people = await usersInTenant(user.tenantId);
+  const sources = await settingList(user.tenantId, "lead_sources", []);
+  const accounts = await accountsFor(user);
+  const stage = (await stagesFor(user.tenantId)).find((item) => item.kind === "open");
   return (
     <div className="stack">
       <PageHeader

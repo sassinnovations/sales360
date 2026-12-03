@@ -21,7 +21,7 @@ export default async function CampaignDetail({
   }
 
   const { id } = await params;
-  const data = campaignDetail(user, id);
+  const data = await campaignDetail(user, id);
 
   if (!data) notFound();
 

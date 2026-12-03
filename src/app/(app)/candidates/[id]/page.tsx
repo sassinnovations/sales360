@@ -13,7 +13,7 @@ export default async function CandidateDetail({ params }: { params: Promise<{ id
   const user = await getCurrentUser();
   if (!canAccess(user.role, "candidates")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getCandidate(user, id);
+  const data = await getCandidate(user, id);
   if (!data) notFound();
   const candidate = data.candidate;
   const parsed = candidate.parsedJson ? (JSON.parse(String(candidate.parsedJson)) as { skills?: string[]; note?: string }) : null;

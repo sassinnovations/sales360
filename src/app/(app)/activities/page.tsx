@@ -16,7 +16,7 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
   if (!canAccess(user.role, "activities") && !canAccess(user.role, "tasks")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
   const view = q(sp.view) || "open";
-  const rows = listActivities(user, { view, q: q(sp.q) });
+  const rows = await listActivities(user, { view, q: q(sp.q) });
   return (
     <div className="stack">
       <PageHeader
@@ -42,7 +42,7 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
             { name: "subject", label: "Subject", required: true },
             { name: "dueAt", label: "Due", type: "datetime-local", required: true },
             { name: "priority", label: "Priority", type: "select", defaultValue: "Normal", options: ["Low", "Normal", "High"].map((item) => ({ value: item, label: item })) },
-            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: usersInTenant(user.tenantId).map((person) => ({ value: person.id, label: person.name })) },
+            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: (await usersInTenant(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
             { name: "relatedType", label: "Related to", type: "select", options: ["lead", "account", "contact", "opportunity", "requirement", "candidate"].map((item) => ({ value: item, label: item })) },
             { name: "relatedId", label: "Record id" },
             { name: "body", label: "Notes", type: "textarea", wide: true },

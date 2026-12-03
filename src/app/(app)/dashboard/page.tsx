@@ -24,7 +24,7 @@ function Trend({ value }: { value: number | null }) {
 export default async function DashboardPage() {
   await connection();
   const user = await getCurrentUser();
-  const data = dashboard(user);
+  const data = await dashboard(user);
   const sales = canAccess(user.role, "opportunities") || canAccess(user.role, "leads");
   const slices = [
     ...data.stageBars.map((bar, index) => ({ name: bar.name, count: bar.count, color: COLORS[index % COLORS.length] })),

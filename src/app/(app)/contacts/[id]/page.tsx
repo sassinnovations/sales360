@@ -11,7 +11,7 @@ export default async function ContactDetail({ params }: { params: Promise<{ id: 
   const user = await getCurrentUser();
   if (!canAccess(user.role, "contacts")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const contact = getContact(user, id);
+  const contact = await getContact(user, id);
   if (!contact) notFound();
   return (
     <div className="stack">

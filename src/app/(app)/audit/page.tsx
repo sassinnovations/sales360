@@ -11,7 +11,7 @@ export default async function AuditPage() {
   if (user.role !== "owner" && user.role !== "admin" && user.role !== "auditor") {
     redirect("/dashboard?notice=You do not have access to that area");
   }
-  const rows = listAudit(user);
+  const rows = await listAudit(user);
   return (
     <div className="stack">
       <PageHeader eyebrow="Read only" title="Audit log" />
