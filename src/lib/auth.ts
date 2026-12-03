@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
@@ -47,7 +48,7 @@ export async function currentSessionToken() {
   return (await cookies()).get(SESSION)?.value ?? "";
 }
 
-export async function getSessionUser(): Promise<SessionUser | null> {
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   await connection();
   const value = await currentSessionToken();
   if (!value) return null;
@@ -95,7 +96,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     mfaRequired: Boolean(row.mfaRequired),
     approvalDiscountPct: Number(row.approvalDiscountPct),
   };
-}
+});
 
 export async function getCurrentUser(): Promise<SessionUser> {
   const user = await getSessionUser();

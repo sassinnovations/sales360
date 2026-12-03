@@ -112,6 +112,9 @@ function queryOf(search: URLSearchParams): Query {
 }
 
 function listed(result: unknown) {
+  if (result && typeof result === "object" && "rows" in result && "error" in result && (result as { error?: unknown }).error) {
+    return json({ error: String((result as { error: unknown }).error) }, 400);
+  }
   if (result && typeof result === "object" && "rows" in result) {
     const page = result as { rows: unknown; total?: number; page?: number };
     return json({ data: page.rows, total: page.total ?? null, page: page.page ?? null });

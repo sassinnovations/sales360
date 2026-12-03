@@ -1,23 +1,8 @@
 import { all, one } from "@/db";
+import { normalizeLeadStatus, tenantLookupSql } from "./access-policy";
 import { canAccess, canSeeCandidateRates, canSeeMargin } from "./permissions";
 import { audit } from "./records";
 import type { SessionUser } from "./types";
-
-const SCOPED = new Set([
-  "leads",
-  "accounts",
-  "contacts",
-  "opportunities",
-  "activities",
-  "requirements",
-  "candidates",
-  "submissions",
-  "placements",
-  "proposals",
-  "contracts",
-  "cases",
-  "campaigns",
-]);
 
 function ownSales(user: SessionUser, column: string) {
   if (user.role === "bdm") return { sql: `${column} = ?`, params: [user.id] };
@@ -43,8 +28,9 @@ export async function settingList(tenantId: string, key: string, fallback: strin
 }
 
 export async function logCrossTenant(user: SessionUser, table: string, id: string) {
-  if (!SCOPED.has(table) || !id) return;
-  const row = await one<{ tenantId: string }>(`select tenant_id as tenantId from ${table} where id = ?`, id);
+  const sql = tenantLookupSql(table);
+  if (!sql || !id) return;
+  const row = await one<{ tenantId: string }>(sql, id);
   if (row && row.tenantId !== user.tenantId) {
     await audit({
       tenantId: user.tenantId,
@@ -60,6 +46,13 @@ export async function logCrossTenant(user: SessionUser, table: string, id: strin
 export async function usersInTenant(tenantId: string) {
   return await all<{ id: string; name: string; email: string; role: string; team: string; title: string; status: string }>(
     `select id, name, email, role, team, title, status from users where tenant_id = ? order by name`,
+    tenantId,
+  );
+}
+
+export async function usersForPicker(tenantId: string) {
+  return await all<{ id: string; name: string }>(
+    `select id, name from users where tenant_id = ? order by name`,
     tenantId,
   );
 }
@@ -324,13 +317,18 @@ export async function leadStatusCounts(user: SessionUser) {
   );
 }
 
+const LEAD_FIELDS = `l.id, l.tenant_id, l.name, l.first_name, l.last_name, l.company, l.title, l.email, l.phone, l.linkedin_url, l.city, l.state, l.country, l.source, l.status, l.owner_id, l.score, l.score_reasons, l.score_updated_at, l.need, l.budget, l.authority, l.timeline_note, l.fit, l.service_interest, l.notes, l.converted_at, l.account_id, l.contact_id, l.opportunity_id, l.created_at, l.updated_at, l.version`;
+
 export async function listLeads(user: SessionUser, opts: ListOpts) {
   const sales = ownSales(user, "l.owner_id");
+  const page = Math.max(1, opts.page || 1);
+  const status = normalizeLeadStatus(opts.status);
+  if (!status.ok) return { rows: [], total: 0, page, error: "Unsupported lead status." };
   const where = [`l.tenant_id = ?`, sales.sql];
   const params: (string | number | null)[] = [user.tenantId, ...sales.params];
-  if (opts.status && opts.status !== "all") {
+  if (status.status) {
     where.push("l.status = ?");
-    params.push(opts.status);
+    params.push(status.status);
   } else if (!opts.status) {
     where.push("l.status not in ('Archived')");
   }
@@ -340,10 +338,9 @@ export async function listLeads(user: SessionUser, opts: ListOpts) {
     params.push(term, term, term, term, term, term, term, term);
   }
   const sort = opts.sort === "name" ? "lower(l.name)" : opts.sort === "score" ? "l.score desc" : "l.created_at desc";
-  const page = Math.max(1, opts.page || 1);
   const total = await one<{ count: number }>(`select count(*) as count from leads l where ${where.join(" and ")}`, ...params);
   const rows = await all(
-    `select l.*, u.name as owner_name from leads l left join users u on u.id = l.owner_id
+    `select ${LEAD_FIELDS}, u.name as owner_name from leads l left join users u on u.id = l.owner_id
      where ${where.join(" and ")} order by ${sort} limit 20 offset ?`,
     ...params,
     (page - 1) * 20,
@@ -355,7 +352,7 @@ export async function getLead(user: SessionUser, id: string) {
   await logCrossTenant(user, "leads", id);
   const sales = ownSales(user, "l.owner_id");
   return await one<Record<string, unknown>>(
-    `select l.*, u.name as owner_name from leads l left join users u on u.id = l.owner_id
+    `select ${LEAD_FIELDS}, u.name as owner_name from leads l left join users u on u.id = l.owner_id
      where l.id = ? and l.tenant_id = ? and ${sales.sql}`,
     id,
     user.tenantId,

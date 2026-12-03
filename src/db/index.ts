@@ -26,7 +26,14 @@ function connectionString() {
 
 function pool() {
   if (!globalForDb.sales360Pool) {
-    globalForDb.sales360Pool = new Pool({ connectionString: connectionString() });
+    const connectionStringValue = connectionString();
+    const remote = !connectionStringValue.includes("localhost");
+    globalForDb.sales360Pool = new Pool({
+      connectionString: connectionStringValue,
+      max: remote ? 3 : 10,
+      idleTimeoutMillis: remote ? 5000 : 10000,
+      connectionTimeoutMillis: 15000,
+    });
   }
   return globalForDb.sales360Pool;
 }
@@ -73,37 +80,37 @@ async function query(sql: string, params: SqlValue[] = []) {
   return client ? client.query(text, values) : pool().query(text, values);
 }
 
-async function columnNames(table: string) {
-  const result = await query(
-    `select column_name from information_schema.columns where table_schema = 'public' and table_name = ?`,
-    [table],
-  );
-  return new Set(result.rows.map((row) => String(row.column_name)));
-}
-
 async function ensureColumns() {
-  const add = async (table: string, column: string, definition: string) => {
-    const columns = await columnNames(table);
-    if (!columns.has(column)) await query(`alter table ${table} add column ${column} ${definition}`);
-  };
-  await add("campaign_members", "stage", "text not null default 'New'");
-  await add("contracts", "renewal_status", "text not null default 'Not Started'");
-  for (const name of ["first_name", "last_name", "linkedin_url", "city", "state", "country"]) {
-    await add("leads", name, "text");
+  const wanted: { table: string; column: string; definition: string }[] = [
+    { table: "campaign_members", column: "stage", definition: "text not null default 'New'" },
+    { table: "contracts", column: "renewal_status", definition: "text not null default 'Not Started'" },
+    ...["first_name", "last_name", "linkedin_url", "city", "state", "country"].map((column) => ({ table: "leads", column, definition: "text" })),
+    ...["city", "state", "country"].map((column) => ({ table: "contacts", column, definition: "text" })),
+    { table: "opportunities", column: "customer_type", definition: "text" },
+    { table: "accounts", column: "city", definition: "text" },
+    { table: "accounts", column: "state", definition: "text" },
+    { table: "accounts", column: "annual_revenue", definition: "real" },
+    { table: "accounts", column: "linkedin_url", definition: "text" },
+    { table: "accounts", column: "account_status", definition: "text not null default 'New'" },
+    ...["category", "work_authorization", "requirement_date"].map((column) => ({ table: "requirements", column, definition: "text" })),
+  ];
+  const existing = await query(
+    `select table_name, column_name from information_schema.columns
+     where table_schema = 'public'
+       and table_name in ('campaign_members', 'contracts', 'leads', 'contacts', 'opportunities', 'accounts', 'requirements')`,
+  );
+  const have = new Set(existing.rows.map((row) => `${row.table_name}.${row.column_name}`));
+  for (const column of wanted) {
+    if (!have.has(`${column.table}.${column.column}`)) {
+      await query(`alter table ${column.table} add column ${column.column} ${column.definition}`);
+    }
   }
-  for (const name of ["city", "state", "country"]) await add("contacts", name, "text");
-  await add("opportunities", "customer_type", "text");
-  await add("accounts", "city", "text");
-  await add("accounts", "state", "text");
-  await add("accounts", "annual_revenue", "real");
-  await add("accounts", "linkedin_url", "text");
-  await add("accounts", "account_status", "text not null default 'New'");
-  for (const name of ["category", "work_authorization", "requirement_date"]) {
-    await add("requirements", name, "text");
-  }
-  const rows = await query("select id, name, first_name, last_name from leads");
+  const rows = await query(
+    `select id, name from leads
+     where name is not null and name <> ''
+       and coalesce(first_name, '') = '' and coalesce(last_name, '') = ''`,
+  );
   for (const row of rows.rows) {
-    if (row.first_name || row.last_name || !row.name) continue;
     const parts = String(row.name).trim().split(/\s+/);
     await query("update leads set first_name = ?, last_name = ? where id = ?", [
       parts[0] ?? "",
