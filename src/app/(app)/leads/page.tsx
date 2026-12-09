@@ -93,14 +93,14 @@ export default async function LeadsPage({
         <table>
           <thead>
             <tr>
-              {["Lead", "Company", "Email", "Status", "Score", "Owner", "Created"].map((column) => (
+              {["Lead", "Company", "Email", "Status", "Score", "Owner", "Created", "Actions"].map((column) => (
                 <th key={column}>{column}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {data.rows.length === 0 ? (
-              <tr><td colSpan={7}>No leads match this view.</td></tr>
+              <tr><td colSpan={8}>No leads match this view.</td></tr>
             ) : (
               data.rows.map((row) => {
                 const lead = row as Record<string, string | number | null>;
@@ -115,6 +115,9 @@ export default async function LeadsPage({
                     <td className="score">{lead.score}</td>
                     <td><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><span className="avatar sm">{owner === "—" ? "?" : initials(owner)}</span>{owner}</span></td>
                     <td>{formatDate(String(lead.createdAt ?? ""), user.timezone)}</td>
+                    <td>
+                      {canWrite(user.role, "leads") ? <Link href={`/leads/${lead.id}?edit=1`}>Edit</Link> : "—"}
+                    </td>
                   </tr>
                 );
               })

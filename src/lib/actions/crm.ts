@@ -49,7 +49,7 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
   const sources = await settingList(user.tenantId, "lead_sources", []);
   const statuses = ["New", "Working", "Qualified", "Unqualified", "Archived"];
   if (source && !sources.includes(source)) fieldError(fields, "source", "Choose a configured source.");
-  if (!statuses.includes(status)) fieldError(fields, "status", "Choose a valid status.");
+  if (!statuses.includes(status) && status !== "Converted") fieldError(fields, "status", "Choose a valid status.");
   const owner = await one(`select id from users where id = ? and tenant_id = ? and status = 'active'`, ownerId, user.tenantId);
   if (!owner) fieldError(fields, "ownerId", "Choose an owner in this workspace.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
@@ -70,7 +70,9 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
   const now = nowIso();
   if (id) {
     const existing = await getLead(user, id);
-    if (!existing || existing.status === "Converted") return { error: "That lead is not available to edit." };
+    if (!existing) return { error: "That lead is not available to edit." };
+    if (existing.status === "Converted" && status !== "Converted") return { error: "A converted lead stays converted." };
+    if (existing.status !== "Converted" && status === "Converted") return { error: "Use Convert to turn this lead into an account." };
     const ok = changed(
       await run(
         `update leads set name = ?, first_name = ?, last_name = ?, company = ?, title = ?, email = ?, phone = ?, linkedin_url = ?, city = ?, state = ?, country = ?, source = ?, status = ?, owner_id = ?, notes = ?, score = ?, score_reasons = ?, score_updated_at = ?, updated_at = ?, version = version + 1
@@ -325,7 +327,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
   const types = await settingList(user.tenantId, "account_types", ["Prospect", "Customer", "Partner"]);
   const type = text(formData.get("type"));
 
-  if (type && !types.includes(type)) fieldError(fields, "type", "Choose a configured account type.");
+  if (!type || !types.includes(type)) fieldError(fields, "type", "Choose an account type.");
 
   const accountStatuses = ["New", "Prospecting", "Qualification", "Negotiation", "Closed Won", "Closed Lost"];
   if (!accountStatuses.includes(accountStatus)) {
@@ -338,7 +340,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
 
   const values = [
     name,
-    type || "Prospect",
+    type,
     text(formData.get("industry")) || null,
     website || null,
     text(formData.get("region")) || null,

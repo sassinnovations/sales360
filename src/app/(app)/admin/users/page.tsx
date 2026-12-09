@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { EntityForm } from "@/components/entity-form";
 import { Notice, PageHeader, Pill } from "@/components/ui";
 import { inviteUser, revokeInvite } from "@/lib/actions/auth";
+import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { ROLES, type Role } from "@/lib/types";
 import { roleLabel } from "@/lib/permissions";
@@ -43,7 +44,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <td><Pill value={person.status} /></td>
                 <td>
                   {person.status === "invited" ? (
-                    <form action={revokeInvite}><input type="hidden" name="id" value={person.id} /><button className="btn-danger">Revoke</button></form>
+                    <ConfirmForm action={revokeInvite} title="Revoke this invitation?" message="This person will not be able to use the invite link." confirmLabel="Revoke"><input type="hidden" name="id" value={person.id} /><button className="btn-danger">Revoke</button></ConfirmForm>
                   ) : null}
                 </td>
               </tr>

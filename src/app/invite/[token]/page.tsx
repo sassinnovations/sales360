@@ -10,6 +10,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       <div className="auth-card">
         <h1>Join the workspace</h1>
         <EntityForm
+          confirm={false}
           action={acceptInvite}
           submitLabel="Activate account"
           hidden={{ token }}

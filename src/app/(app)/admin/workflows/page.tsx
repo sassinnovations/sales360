@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { EntityForm } from "@/components/entity-form";
 import { Notice, PageHeader } from "@/components/ui";
 import { saveRule, setRuleActive } from "@/lib/actions/workspace";
+import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { formatWhen } from "@/lib/format";
 import { listRules, listRuns, stagesFor } from "@/lib/queries";
@@ -35,11 +36,11 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
           <article key={rule.id} className="card">
             <h2>{rule.name}</h2>
             <p>{rule.active ? "Active" : "Inactive"} · {rule.conditionJson}</p>
-            <form action={setRuleActive}>
+            <ConfirmForm action={setRuleActive} title={rule.active ? "Pause this workflow?" : "Activate this workflow?"} message="This changes whether the rule runs." confirmLabel={rule.active ? "Pause" : "Activate"}>
               <input type="hidden" name="id" value={rule.id} />
               <input type="hidden" name="active" value={rule.active ? "0" : "1"} />
               <button className="btn-ghost">{rule.active ? "Pause" : "Activate"}</button>
-            </form>
+            </ConfirmForm>
           </article>
         );
       })}

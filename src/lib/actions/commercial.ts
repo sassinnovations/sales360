@@ -394,8 +394,8 @@ export async function updateRenewalStatus(
 ): Promise<void> {
   const user = await getCurrentUser();
 
-  if (!canWrite(user.role, "contracts")) {
-    return;
+  if (!canWrite(user.role, "renewals")) {
+    redirect("/renewals?notice=You do not have access to update renewal status");
   }
 
   const contractId = text(formData.get("contractId"));
@@ -409,11 +409,11 @@ export async function updateRenewalStatus(
   ];
 
   if (!contractId || !allowedStatuses.includes(renewalStatus)) {
-    return;
+    redirect("/renewals?notice=Choose a renewal status");
   }
 
-  const contract = await one<{ id: string }>(
-    `select id
+  const contract = await one<{ id: string; name: string; ownerId: string | null }>(
+    `select id, name, owner_id
      from contracts
      where id = ? and tenant_id = ?`,
     contractId,
@@ -421,7 +421,7 @@ export async function updateRenewalStatus(
   );
 
   if (!contract) {
-    return;
+    redirect("/renewals?notice=That contract is not in this workspace");
   }
 
   await run(
@@ -434,7 +434,23 @@ export async function updateRenewalStatus(
     user.tenantId,
   );
 
-  revalidatePath("/renewals");
+  const summary = `${contract.name} renewal status is now ${renewalStatus}.`;
+  await notify({
+    tenantId: user.tenantId,
+    userId: user.id,
+    title: "Renewal status updated",
+    body: summary,
+    href: "/renewals",
+  });
+  if (contract.ownerId && contract.ownerId !== user.id) {
+    await notify({
+      tenantId: user.tenantId,
+      userId: contract.ownerId,
+      title: "Renewal status updated",
+      body: summary,
+      href: "/renewals",
+    });
+  }
 
   await audit({
     tenantId: user.tenantId,
@@ -442,6 +458,10 @@ export async function updateRenewalStatus(
     action: "renewal_status",
     recordType: "contract",
     recordId: contractId,
-    summary: "Renewal status changed to " + renewalStatus + ".",
+    summary,
   });
+
+  revalidatePath("/renewals");
+  revalidatePath("/notifications");
+  redirect("/renewals?notice=Renewal status saved");
 }
