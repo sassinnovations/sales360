@@ -16,7 +16,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   if (!canAccess(user.role, "accounts")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
   const data = await listAccounts(user, { q: q(sp.q), status: q(sp.status) });
-  const types = await settingList(user.tenantId, "account_types", []);
+  const types = await settingList(user.tenantId, "account_types", ["Prospect", "Customer", "Partner"]);
   const industries = await settingList(user.tenantId, "industries", []);
   const regions = await settingList(user.tenantId, "regions", [
   "North",
@@ -46,7 +46,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           submitLabel="Create account"
           fields={[
                         { name: "name", label: "Account name", required: true },
-            { name: "type", label: "Type", type: "select", options: types.map((item) => ({ value: item, label: item })) },
+            { name: "type", label: "Type", type: "select", required: true, options: types.map((item) => ({ value: item, label: item })) },
             { name: "industry", label: "Industry", type: "select", options: industries.map((item) => ({ value: item, label: item })) },
             { name: "website", label: "Website" },
             { name: "linkedinUrl", label: "LinkedIn URL" },

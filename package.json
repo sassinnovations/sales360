@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/lib/access-policy.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/access-policy.test.ts src/lib/date-range.test.ts src/lib/section-search.test.ts"
   },
   "dependencies": {
     "@types/pg": "^8.23.1",

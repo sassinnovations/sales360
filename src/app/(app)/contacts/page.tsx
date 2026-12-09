@@ -42,8 +42,15 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
       ) : null}
       <div className="table-wrap">
         <table>
-          <thead><tr>{["Name", "Account", "Title", "Email", "Consent"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+          <thead><tr>{["Name", "Account", "Title", "Email", "Consent", "Actions"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={6}>
+                  {q(sp.q) ? `No contacts match “${q(sp.q)}”.` : "No contacts yet."}
+                </td>
+              </tr>
+            ) : null}
             {rows.map((row) => {
               const contact = row as Record<string, string | null>;
               return (
@@ -53,6 +60,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                   <td>{contact.title}</td>
                   <td>{contact.email}</td>
                   <td><Pill value={String(contact.consent)} /></td>
+                  <td>{canWrite(user.role, "contacts") ? <Link href={`/contacts/${contact.id}?edit=1`}>Edit</Link> : "—"}</td>
                 </tr>
               );
             })}

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { EntityForm } from "@/components/entity-form";
 import { Notice, PageHeader, Pill } from "@/components/ui";
 import { completeActivity, saveActivity } from "@/lib/actions/crm";
+import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { formatWhen } from "@/lib/format";
 import { canAccess, canWrite } from "@/lib/permissions";
@@ -66,10 +67,10 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
                   <td>{item.ownerName}</td>
                   <td>
                     {item.status === "open" && (canWrite(user.role, "tasks") || canWrite(user.role, "activities")) ? (
-                      <form action={completeActivity}>
+                      <ConfirmForm action={completeActivity} title="Complete this activity?" message="This marks the activity as done." confirmLabel="Complete">
                         <input type="hidden" name="id" value={String(item.id)} />
                         <button className="btn-ghost">Complete</button>
-                      </form>
+                      </ConfirmForm>
                     ) : null}
                   </td>
                 </tr>

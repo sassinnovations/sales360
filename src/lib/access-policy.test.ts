@@ -38,6 +38,10 @@ test("lead access stays limited to owner, admin, manager, bdm, and auditor", () 
   assert.equal(canWrite("bdm", "leads"), true);
   assert.equal(canWrite("auditor", "leads"), false);
   assert.equal(canWrite("manager", "leads"), true);
+  assert.equal(canWrite("bdm", "renewals"), true);
+  assert.equal(canWrite("delivery", "renewals"), true);
+  assert.equal(canWrite("finance", "renewals"), true);
+  assert.equal(canWrite("auditor", "renewals"), false);
 });
 
 test("seeded Northstar demo accounts cannot sign in when NODE_ENV is production", () => {

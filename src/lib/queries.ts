@@ -71,7 +71,7 @@ export async function accountsFor(user: SessionUser) {
   );
 }
 
-export async function dashboard(user: SessionUser) {
+export async function dashboard(user: SessionUser, period: { id?: string; from?: string; to?: string } = {}) {
   const seeLeads = canAccess(user.role, "leads");
   const seeOpps = canAccess(user.role, "opportunities");
   const seeStaffing = canAccess(user.role, "requirements");
@@ -225,15 +225,28 @@ export async function dashboard(user: SessionUser) {
         ...sales.params,
       )
     : undefined;
-  const recentStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const priorStart = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
+  const bounded = Boolean(period.from && period.to);
+  const windowMs = bounded
+    ? Math.max(new Date(period.to ?? "").getTime() - new Date(period.from ?? "").getTime(), 24 * 60 * 60 * 1000)
+    : 30 * 24 * 60 * 60 * 1000;
+  const recentStart = period.from ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const priorStart = new Date(new Date(recentStart).getTime() - windowMs).toISOString();
   const trend = async (table: "leads" | "opportunities", extra = "") => {
-    const recent = await one<{ count: number }>(
-      `select count(*) as count from ${table} where tenant_id = ? and ${sales.sql} and created_at >= ? ${extra}`,
-      user.tenantId,
-      ...sales.params,
-      recentStart,
-    );
+    if (period.id === "all") return null;
+    const recent = bounded
+      ? await one<{ count: number }>(
+          `select count(*) as count from ${table} where tenant_id = ? and ${sales.sql} and created_at >= ? and created_at < ? ${extra}`,
+          user.tenantId,
+          ...sales.params,
+          recentStart,
+          period.to ?? "",
+        )
+      : await one<{ count: number }>(
+          `select count(*) as count from ${table} where tenant_id = ? and ${sales.sql} and created_at >= ? ${extra}`,
+          user.tenantId,
+          ...sales.params,
+          recentStart,
+        );
     const prior = await one<{ count: number }>(
       `select count(*) as count from ${table} where tenant_id = ? and ${sales.sql} and created_at >= ? and created_at < ? ${extra}`,
       user.tenantId,
@@ -818,7 +831,21 @@ export async function campaignDetail(user: SessionUser, id: string) {
 }
 
 export async function listNotifications(user: SessionUser) {
-  return await all(`select * from notifications where tenant_id = ? and user_id = ? order by created_at desc limit 40`, user.tenantId, user.id);
+  if (user.role === "owner" || user.role === "admin") {
+    return await all(
+      `select n.id, n.tenant_id, n.user_id, n.title, n.body, n.href, n.read_at, n.created_at, u.name as user_name
+       from notifications n left join users u on u.id = n.user_id
+       where n.tenant_id = ? order by n.created_at desc limit 40`,
+      user.tenantId,
+    );
+  }
+  return await all(
+    `select n.id, n.tenant_id, n.user_id, n.title, n.body, n.href, n.read_at, n.created_at, u.name as user_name
+     from notifications n left join users u on u.id = n.user_id
+     where n.tenant_id = ? and n.user_id = ? order by n.created_at desc limit 40`,
+    user.tenantId,
+    user.id,
+  );
 }
 
 export async function unreadCount(user: SessionUser) {
@@ -850,14 +877,17 @@ export async function listRuns(tenantId: string) {
   );
 }
 
-export async function searchAll(user: SessionUser, q: string) {
+export async function searchAll(user: SessionUser, q: string, range?: { from?: string; to?: string }) {
   const term = likeTerm(q);
   if (!q.trim()) return [];
+  const spanSql = [range?.from ? "created_at >= ?" : "", range?.to ? "created_at < ?" : ""].filter(Boolean).join(" and ");
+  const spanParams = [range?.from, range?.to].filter((value): value is string => Boolean(value));
+  const dated = spanSql ? ` and ${spanSql}` : "";
   const results: { type: string; id: string; title: string; meta: string; href: string }[] = [];
   if (canAccess(user.role, "leads")) {
     const sales = ownSales(user, "owner_id");
     const leads = await all<{ id: string; name: string | null; company: string | null; status: string }>(
-      `select id, name, company, status from leads where tenant_id = ? and ${sales.sql} and (name like ? or first_name like ? or last_name like ? or company like ? or email like ? or city like ?)`,
+      `select id, name, company, status from leads where tenant_id = ? and ${sales.sql} and (name like ? or first_name like ? or last_name like ? or company like ? or email like ? or city like ?)${dated}`,
       user.tenantId,
       ...sales.params,
       term,
@@ -866,6 +896,7 @@ export async function searchAll(user: SessionUser, q: string) {
       term,
       term,
       term,
+      ...spanParams,
     );
     for (const lead of leads) {
       results.push({
@@ -879,10 +910,11 @@ export async function searchAll(user: SessionUser, q: string) {
   }
   if (canAccess(user.role, "accounts")) {
     const accounts = await all<{ id: string; name: string; industry: string | null }>(
-      `select id, name, industry from accounts where tenant_id = ? and (name like ? or website like ?)`,
+      `select id, name, industry from accounts where tenant_id = ? and (name like ? or website like ?)${dated}`,
       user.tenantId,
       term,
       term,
+      ...spanParams,
     );
     for (const account of accounts) {
       results.push({ type: "Account", id: account.id, title: account.name, meta: account.industry ?? "", href: `/accounts/${account.id}` });
@@ -890,10 +922,11 @@ export async function searchAll(user: SessionUser, q: string) {
   }
   if (canAccess(user.role, "contacts")) {
     const contacts = await all<{ id: string; name: string; email: string | null; title: string | null }>(
-      `select id, name, email, title from contacts where tenant_id = ? and (name like ? or email like ?)`,
+      `select id, name, email, title from contacts where tenant_id = ? and (name like ? or email like ?)${dated}`,
       user.tenantId,
       term,
       term,
+      ...spanParams,
     );
     for (const contact of contacts) {
       results.push({
@@ -908,29 +941,32 @@ export async function searchAll(user: SessionUser, q: string) {
   if (canAccess(user.role, "opportunities")) {
     const sales = ownSales(user, "owner_id");
     const opps = await all<{ id: string; name: string; status: string }>(
-      `select id, name, status from opportunities where tenant_id = ? and ${sales.sql} and name like ?`,
+      `select id, name, status from opportunities where tenant_id = ? and ${sales.sql} and name like ?${dated}`,
       user.tenantId,
       ...sales.params,
       term,
+      ...spanParams,
     );
     for (const opp of opps) results.push({ type: "Opportunity", id: opp.id, title: opp.name, meta: opp.status, href: `/opportunities/${opp.id}` });
   }
   if (canAccess(user.role, "requirements")) {
     const reqs = await all<{ id: string; title: string; status: string }>(
-      `select id, title, status from requirements where tenant_id = ? and (title like ? or skills like ?)`,
+      `select id, title, status from requirements where tenant_id = ? and (title like ? or skills like ?)${dated}`,
       user.tenantId,
       term,
       term,
+      ...spanParams,
     );
     for (const req of reqs) results.push({ type: "Requirement", id: req.id, title: req.title, meta: req.status, href: `/requirements/${req.id}` });
   }
   if (canAccess(user.role, "candidates")) {
     const candidates = await all<{ id: string; name: string; skills: string | null; location: string | null }>(
-      `select id, name, skills, location from candidates where tenant_id = ? and (name like ? or skills like ? or location like ?)`,
+      `select id, name, skills, location from candidates where tenant_id = ? and (name like ? or skills like ? or location like ?)${dated}`,
       user.tenantId,
       term,
       term,
       term,
+      ...spanParams,
     );
     for (const candidate of candidates) {
       results.push({
@@ -944,9 +980,10 @@ export async function searchAll(user: SessionUser, q: string) {
   }
   if (canAccess(user.role, "cases")) {
     const cases = await all<{ id: string; subject: string; status: string }>(
-      `select id, subject, status from cases where tenant_id = ? and subject like ?`,
+      `select id, subject, status from cases where tenant_id = ? and subject like ?${dated}`,
       user.tenantId,
       term,
+      ...spanParams,
     );
     for (const item of cases) results.push({ type: "Case", id: item.id, title: item.subject, meta: item.status, href: `/cases/${item.id}` });
   }

@@ -117,7 +117,7 @@ export function canAccess(role: Role, module: string) {
 export function canWrite(role: Role, module: string) {
   if (!canAccess(role, module)) return false;
   if (role === "auditor") return false;
-  if (role === "finance") return module === "proposals" || module === "contracts";
+  if (role === "finance") return module === "proposals" || module === "contracts" || module === "renewals";
   if (role === "recruiter") {
     return [
       "requirements",
@@ -131,7 +131,7 @@ export function canWrite(role: Role, module: string) {
     ].includes(module);
   }
   if (role === "delivery") {
-    return ["placements", "cases", "activities", "tasks", "accounts"].includes(module);
+    return ["placements", "cases", "activities", "tasks", "accounts", "renewals"].includes(module);
   }
   if (role === "bdm") {
     return [
@@ -145,6 +145,7 @@ export function canWrite(role: Role, module: string) {
       "proposals",
       "cases",
       "campaigns",
+      "renewals",
     ].includes(module);
   }
   if (role === "manager") return true;
