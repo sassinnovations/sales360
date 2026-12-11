@@ -424,15 +424,29 @@ export async function updateRenewalStatus(
     redirect("/renewals?notice=That contract is not in this workspace");
   }
 
-  await run(
-    `update contracts
-     set renewal_status = ?, updated_at = ?, version = version + 1
-     where id = ? and tenant_id = ?`,
-    renewalStatus,
-    nowIso(),
+  const updated = changed(
+    await run(
+      `update contracts
+       set renewal_status = ?, updated_at = ?, version = version + 1
+       where id = ? and tenant_id = ?`,
+      renewalStatus,
+      nowIso(),
+      contractId,
+      user.tenantId,
+    ),
+  );
+  if (!updated) {
+    redirect("/renewals?notice=Renewal status could not be saved. Refresh and try again");
+  }
+
+  const saved = await one<{ renewalStatus: string }>(
+    `select renewal_status from contracts where id = ? and tenant_id = ?`,
     contractId,
     user.tenantId,
   );
+  if (!saved || saved.renewalStatus !== renewalStatus) {
+    redirect("/renewals?notice=Renewal status could not be saved. Refresh and try again");
+  }
 
   const summary = `${contract.name} renewal status is now ${renewalStatus}.`;
   await notify({
