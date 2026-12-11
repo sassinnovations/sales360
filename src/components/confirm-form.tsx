@@ -1,17 +1,19 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 
 export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  pending = false,
   onCancel,
   onConfirm,
 }: {
   title: string;
   message: string;
   confirmLabel: string;
+  pending?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -21,8 +23,10 @@ export function ConfirmDialog({
         <h2 id="confirm-title">{title}</h2>
         <p>{message}</p>
         <div className="confirm-actions">
-          <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn-primary" onClick={onConfirm}>{confirmLabel}</button>
+          <button type="button" className="btn-ghost" onClick={onCancel} disabled={pending}>Cancel</button>
+          <button type="button" className="btn-primary" onClick={onConfirm} disabled={pending}>
+            {pending ? "Saving…" : confirmLabel}
+          </button>
         </div>
       </div>
     </div>
@@ -45,9 +49,18 @@ export function ConfirmForm({
   children: React.ReactNode;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
-  const confirmed = useRef(false);
-  const submitter = useRef<HTMLElement | null>(null);
+  const submitter = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  function snapshot() {
+    const form = formRef.current;
+    if (!form) return null;
+    const data = new FormData(form);
+    const button = submitter.current;
+    if (button?.name) data.set(button.name, button.value);
+    return data;
+  }
 
   return (
     <form
@@ -55,12 +68,14 @@ export function ConfirmForm({
       action={action}
       className={className}
       onSubmit={(event) => {
-        if (confirmed.current) {
-          confirmed.current = false;
+        if (pending) {
+          event.preventDefault();
           return;
         }
         event.preventDefault();
-        submitter.current = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
+        submitter.current = event.nativeEvent instanceof SubmitEvent && event.nativeEvent.submitter instanceof HTMLButtonElement
+          ? event.nativeEvent.submitter
+          : null;
         setOpen(true);
       }}
     >
@@ -70,12 +85,20 @@ export function ConfirmForm({
           title={title}
           message={message}
           confirmLabel={confirmLabel}
-          onCancel={() => setOpen(false)}
+          pending={pending}
+          onCancel={() => {
+            if (!pending) setOpen(false);
+          }}
           onConfirm={() => {
-            confirmed.current = true;
-            setOpen(false);
-            const button = submitter.current instanceof HTMLButtonElement ? submitter.current : undefined;
-            formRef.current?.requestSubmit(button);
+            const data = snapshot();
+            if (!data) return;
+            startTransition(async () => {
+              try {
+                await action(data);
+              } finally {
+                setOpen(false);
+              }
+            });
           }}
         />
       ) : null}

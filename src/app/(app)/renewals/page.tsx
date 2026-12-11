@@ -73,21 +73,16 @@ export default async function RenewalsPage({
             {canUpdate ? (
               <ConfirmForm action={updateRenewalStatus} className="stack" title="Update this renewal?" message="This saves the renewal status on the contract." confirmLabel="Update status">
                 <input type="hidden" name="contractId" value={item.id} />
-
-                <label>
-                  Renewal status
-                  <select
-                    key={`${item.id}-${item.renewalStatus}`}
-                    name="renewalStatus"
-                    defaultValue={item.renewalStatus || "Not Started"}
-                  >
+                <label className="field">
+                  <span>Renewal status</span>
+                  <select name="renewalStatus" defaultValue={item.renewalStatus || "Not Started"} required>
                     <option value="Not Started">Not Started</option>
                     <option value="In Discussion">In Discussion</option>
                     <option value="Renewed">Renewed</option>
                     <option value="Not Renewing">Not Renewing</option>
                   </select>
                 </label>
-
+                <p className="muted">Current status: {item.renewalStatus || "Not Started"}</p>
                 <button type="submit">Update status</button>
               </ConfirmForm>
             ) : (
