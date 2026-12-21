@@ -15,7 +15,7 @@
     "@types/pg": "^8.23.1",
     "country-state-city": "^3.2.1",
     "next": "16.4.5",
-    "nodemailer": "^10.6.7",
+    "nodemailer": "^10.6.8",
     "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"
