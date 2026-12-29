@@ -10,6 +10,7 @@ import { findDuplicateLead, getLead, settingList } from "@/lib/queries";
 import { audit, changed, nid, notify, nowIso } from "@/lib/records";
 import { scoreLead } from "@/lib/score";
 import type { ActionState } from "@/lib/types";
+import { ACTIVITY_STATUSES, CALL_DISPOSITIONS, DEAL_CURRENCIES, ENGAGEMENT_MODELS, websiteDomain } from "@/lib/crm-options";
 import { fieldError, isEmail, isPhone, isWebsite, numberValue, text } from "@/lib/validate";
 import { runStageRules } from "@/lib/workflow";
 
@@ -356,6 +357,8 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
     text(formData.get("healthReason")) || null,
     parentId || null,
     text(formData.get("phone")) || null,
+    text(formData.get("address")) || null,
+    websiteDomain(website),
     now,
   ];
 
@@ -366,7 +369,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
           name = ?, type = ?, industry = ?, website = ?, region = ?, country = ?,
           city = ?, state = ?, annual_revenue = ?, linkedin_url = ?, account_status = ?,
           owner_id = ?, status = ?, health = ?, health_reason = ?, parent_id = ?,
-          phone = ?, updated_at = ?, version = version + 1
+          phone = ?, address = ?, website_domain = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
         ...values,
         id,
@@ -395,13 +398,15 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
     `insert into accounts (
       id, tenant_id, name, type, industry, website, region, country,
       city, state, annual_revenue, linkedin_url, account_status,
-      owner_id, status, health, health_reason, parent_id, phone,
+      owner_id, status, health, health_reason, parent_id, phone, address, website_domain, created_by,
       created_at, updated_at, version
     )
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     accountId,
     user.tenantId,
-    ...values,
+    ...values.slice(0, -1),
+    user.id,
+    now,
     now,
   );
 
@@ -437,12 +442,16 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
   const user = await getCurrentUser();
   if (!canWrite(user.role, "contacts")) return { error: "You do not have access to edit contacts." };
   const id = text(formData.get("id"));
-  const name = text(formData.get("name"));
+  const firstName = text(formData.get("firstName"));
+  const lastName = text(formData.get("lastName"));
+  const name = text(formData.get("name")) || [firstName, lastName].filter(Boolean).join(" ");
   const email = text(formData.get("email"));
   const phone = text(formData.get("phone"));
   const accountId = text(formData.get("accountId"));
+  const linkedinUrl = text(formData.get("linkedinUrl"));
   const fields: Record<string, string> = {};
   if (!name) fieldError(fields, "name", "Contact name is required.");
+  if (linkedinUrl && !isWebsite(linkedinUrl)) fieldError(fields, "linkedinUrl", "Enter a valid LinkedIn URL.");
   if (!email && !phone) fieldError(fields, "email", "Add an email or a phone number.");
   if (email && !isEmail(email)) fieldError(fields, "email", "Enter a valid email address.");
   if (phone && !isPhone(phone)) fieldError(fields, "phone", "Enter a valid phone number.");
@@ -469,9 +478,11 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
   if (id) {
     const ok = changed(
       await run(
-        `update contacts set account_id = ?, name = ?, title = ?, department = ?, email = ?, phone = ?, location = ?, city = ?, state = ?, country = ?, buying_role = ?, channel = ?, consent = ?, is_primary = ?, updated_at = ?, version = version + 1 where id = ? and tenant_id = ? and version = ?`,
+        `update contacts set account_id = ?, name = ?, first_name = ?, last_name = ?, title = ?, department = ?, email = ?, phone = ?, location = ?, city = ?, state = ?, country = ?, buying_role = ?, channel = ?, consent = ?, is_primary = ?, linkedin_url = ?, source = ?, stage = ?, website = ?, industry = ?, updated_at = ?, version = version + 1 where id = ? and tenant_id = ? and version = ?`,
         accountId,
         name,
+        firstName || null,
+        lastName || null,
         text(formData.get("title")) || null,
         text(formData.get("department")) || null,
         email || null,
@@ -484,6 +495,11 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
         text(formData.get("channel")) || "Email",
         consent,
         primary,
+        linkedinUrl || null,
+        text(formData.get("source")) || null,
+        text(formData.get("stage")) || null,
+        text(formData.get("website")) || null,
+        text(formData.get("industry")) || null,
         now,
         id,
         user.tenantId,
@@ -499,11 +515,13 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
   }
   const contactId = nid("con");
   await run(
-    `insert into contacts (id, tenant_id, account_id, name, title, department, email, phone, location, city, state, country, buying_role, channel, consent, is_primary, owner_id, created_at, updated_at, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    `insert into contacts (id, tenant_id, account_id, name, first_name, last_name, title, department, email, phone, location, city, state, country, buying_role, channel, consent, is_primary, owner_id, linkedin_url, source, stage, website, industry, created_at, updated_at, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     contactId,
     user.tenantId,
     accountId,
     name,
+    firstName || null,
+    lastName || null,
     text(formData.get("title")) || null,
     text(formData.get("department")) || null,
     email || null,
@@ -516,7 +534,12 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
     text(formData.get("channel")) || "Email",
     consent,
     primary,
-    user.id,
+    text(formData.get("ownerId")) || user.id,
+    linkedinUrl || null,
+    text(formData.get("source")) || null,
+    text(formData.get("stage")) || null,
+    text(formData.get("website")) || null,
+    text(formData.get("industry")) || null,
     now,
     now,
   );
@@ -552,9 +575,18 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
   );
   if (!stage) fieldError(fields, "stageId", "Choose a stage.");
   const lostReason = text(formData.get("lostReason"));
+  const currency = text(formData.get("currency")) || user.currency;
+  const engagement = text(formData.get("engagementModel"));
+  if (currency && !(DEAL_CURRENCIES as readonly string[]).includes(currency) && currency !== user.currency) {
+    fieldError(fields, "currency", "Choose INR or USD.");
+  }
+  if (engagement && !(ENGAGEMENT_MODELS as readonly string[]).includes(engagement)) {
+    fieldError(fields, "engagementModel", "Choose an engagement model.");
+  }
   if (stage?.kind === "lost" && !lostReason) fieldError(fields, "lostReason", "Closed-lost requires a reason.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
-  const status = stage!.kind === "won" ? "won" : stage!.kind === "lost" ? "lost" : "open";
+  const requestedStatus = text(formData.get("status"));
+  const status = stage!.kind === "won" ? "won" : stage!.kind === "lost" ? "lost" : requestedStatus === "hold" ? "hold" : "open";
   const now = nowIso();
   const probability = stage!.probability;
   if (id) {
@@ -567,7 +599,7 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
     if (limitsOwnSales(user) && previous.ownerId !== user.id) return { error: "That opportunity is not available." };
     const ok = changed(
       await run(
-        `update opportunities set name = ?, account_id = ?, contact_id = ?, owner_id = ?, source = ?, stage_id = ?, amount = ?, currency = ?, probability = ?, close_date = ?, service_line = ?, customer_type= ?, competitors = ?, status = ?, lost_reason = ?, closed_at = ?, updated_at = ?, version = version + 1
+        `update opportunities set name = ?, account_id = ?, contact_id = ?, owner_id = ?, source = ?, stage_id = ?, amount = ?, currency = ?, probability = ?, close_date = ?, service_line = ?, customer_type= ?, engagement_model = ?, competitors = ?, status = ?, lost_reason = ?, closed_at = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
         name,
         accountId,
@@ -576,15 +608,16 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
         text(formData.get("source")) || null,
         stageId,
         amount,
-        text(formData.get("currency")) || user.currency,
+        currency,
         probability,
         new Date(closeDate).toISOString(),
         text(formData.get("serviceLine")) || null,
         customerType,
+        engagement || null,
         text(formData.get("competitors")) || null,
         status,
         lostReason || null,
-        status === "open" ? null : now,
+        status === "open" || status === "hold" ? null : now,
         now,
         id,
         user.tenantId,
@@ -629,8 +662,8 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
   const pipeline = await one<{ id: string }>(`select id from pipelines where tenant_id = ? and is_default = 1`, user.tenantId);
   const opportunityId = nid("opp");
   await run(
-    `insert into opportunities (id, tenant_id, name, account_id, contact_id, owner_id, source, pipeline_id, stage_id, amount, currency, probability, close_date, service_line, customer_type, competitors, status, lost_reason, closed_at, created_at, updated_at, version)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    `insert into opportunities (id, tenant_id, name, account_id, contact_id, owner_id, source, pipeline_id, stage_id, amount, currency, probability, close_date, service_line, customer_type, engagement_model, competitors, status, lost_reason, closed_at, created_at, updated_at, version)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     opportunityId,
     user.tenantId,
     name,
@@ -641,15 +674,16 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
     pipeline?.id ?? null,
     stageId,
     amount,
-    text(formData.get("currency")) || user.currency,
+    currency,
     probability,
     new Date(closeDate).toISOString(),
     text(formData.get("serviceLine")) || null,
     customerType,
+    engagement || null,
     text(formData.get("competitors")) || null,
     status,
     lostReason || null,
-    status === "open" ? null : now,
+    status === "open" || status === "hold" ? null : now,
     now,
     now,
   );
@@ -746,7 +780,7 @@ export async function saveActivity(_prev: ActionState, formData: FormData): Prom
   const subject = text(formData.get("subject"));
   const type = text(formData.get("type")) || "call";
 
-const allowedTypes = ["task", "call", "email", "meeting"];
+const allowedTypes = ["task", "call", "email", "meeting", "follow_up_call", "linkedin"];
 
 const fields: Record<string, string> = {};
 
@@ -755,21 +789,27 @@ if (!allowedTypes.includes(type)) {
 }
   const due = text(formData.get("dueAt"));
   const ownerId = text(formData.get("ownerId")) || user.id;
+  const disposition = text(formData.get("disposition"));
   if (!subject) fieldError(fields, "subject", "Subject is required.");
   if (!due) fieldError(fields, "dueAt", "Due date is required.");
   const end = text(formData.get("endAt"));
   if (end && due && new Date(end) <= new Date(due)) fieldError(fields, "endAt", "End time must be after the start.");
+  if (type === "call" && disposition && !(CALL_DISPOSITIONS as readonly string[]).includes(disposition)) {
+    fieldError(fields, "disposition", "Choose a call disposition.");
+  }
   const status = text(formData.get("status")) || "open";
-  if (status === "completed" && !text(formData.get("outcome"))) fieldError(fields, "outcome", "Add an outcome for a completed activity.");
+  if (!(ACTIVITY_STATUSES as readonly string[]).includes(status)) fieldError(fields, "status", "Choose a valid status.");
+  if (status === "completed" && !text(formData.get("outcome")) && !disposition) fieldError(fields, "outcome", "Add an outcome for a completed activity.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
   const now = nowIso();
   const id = text(formData.get("id"));
   const relatedType = text(formData.get("relatedType")) || null;
   const relatedId = text(formData.get("relatedId")) || null;
+  const outcome = text(formData.get("outcome")) || disposition || null;
   if (id) {
     const ok = changed(
       await run(
-        `update activities set type = ?, subject = ?, body = ?, status = ?, priority = ?, due_at = ?, owner_id = ?, outcome = ?, updated_at = ?, version = version + 1
+        `update activities set type = ?, subject = ?, body = ?, status = ?, priority = ?, due_at = ?, owner_id = ?, outcome = ?, disposition = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
        type,
         subject,
@@ -778,7 +818,8 @@ if (!allowedTypes.includes(type)) {
         text(formData.get("priority")) || "Normal",
         new Date(due).toISOString(),
         ownerId,
-        text(formData.get("outcome")) || null,
+        outcome,
+        disposition || null,
         now,
         id,
         user.tenantId,
@@ -790,8 +831,8 @@ if (!allowedTypes.includes(type)) {
   } else {
     const activityId = nid("act");
     await run(
-      `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, outcome, created_at, updated_at, version)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, outcome, disposition, created_at, updated_at, version)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       activityId,
       user.tenantId,
      type,
@@ -803,11 +844,28 @@ if (!allowedTypes.includes(type)) {
       ownerId,
       relatedType,
       relatedId,
-      text(formData.get("outcome")) || null,
+      outcome,
+      disposition || null,
       now,
       now,
     );
     await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "activity", recordId: activityId, summary: `Created activity ${subject}.` });
+    if (type === "call" && (formData.get("createFollowUp") === "yes" || disposition === "Connected-Positive" || disposition === "No answer" || disposition === "Gatekeeper")) {
+      await run(
+        `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, created_at, updated_at, version)
+         values (?, ?, 'follow_up_call', ?, ?, 'open', 'High', ?, ?, ?, ?, ?, ?, 1)`,
+        nid("act"),
+        user.tenantId,
+        `Follow up: ${subject}`,
+        `Follow-up after ${disposition || "the call"}.`,
+        new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+        ownerId,
+        relatedType,
+        relatedId,
+        now,
+        now,
+      );
+    }
   }
   revalidatePath("/activities");
   revalidatePath("/dashboard");
@@ -821,7 +879,7 @@ export async function completeActivity(formData: FormData) {
   const outcome = text(formData.get("outcome")) || "Completed";
   const ok = changed(
     await run(
-      `update activities set status = 'completed', outcome = ?, updated_at = ?, version = version + 1 where id = ? and tenant_id = ? and status = 'open'`,
+      `update activities set status = 'completed', outcome = ?, updated_at = ?, version = version + 1 where id = ? and tenant_id = ? and status in ('open','in_progress','pending')`,
       outcome,
       nowIso(),
       id,

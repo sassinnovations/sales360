@@ -28,6 +28,11 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             { name: "name", label: "Name", required: true },
             { name: "objective", label: "Objective", wide: true },
             { name: "type", label: "Type", defaultValue: "Email" },
+            { name: "fromName", label: "From name", defaultValue: user.name },
+            { name: "fromEmail", label: "From email", type: "email", defaultValue: user.email },
+            { name: "templateSubject", label: "Email subject" },
+            { name: "templateBody", label: "Email body. Use {{name}} for the contact name.", type: "textarea", wide: true },
+            { name: "scheduledAt", label: "Schedule", type: "datetime-local" },
             { name: "startDate", label: "Start", type: "date" },
             { name: "endDate", label: "End", type: "date" },
             { name: "budget", label: "Budget", type: "number" },
@@ -37,14 +42,16 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
       ) : null}
       <div className="table-wrap">
         <table>
-          <thead><tr>{["Campaign", "Status", "Owner", "Attribution"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+          <thead><tr>{["Campaign", "Status", "Recipients", "Sent", "Owner", "Attribution"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
-            {rows.map((row) => {
-              const item = row as Record<string, string>;
+            {rows.length === 0 ? <tr><td colSpan={6}>No campaigns yet.</td></tr> : rows.map((row) => {
+              const item = row as Record<string, string | number>;
               return (
-                <tr key={item.id}>
+                <tr key={String(item.id)}>
                   <td><Link href={`/campaigns/${item.id}`}>{item.name}</Link></td>
                   <td>{item.status}</td>
+                  <td>{item.recipientCount ?? 0}</td>
+                  <td>{item.sentCount ?? 0}</td>
                   <td>{item.ownerName}</td>
                   <td>{item.attribution}</td>
                 </tr>

@@ -18,6 +18,8 @@ const TABS = [
   ["winloss", "Win / loss"],
   ["team", "Team performance"],
   ["staffing", "Staffing reports"],
+  ["forecast", "Revenue forecast"],
+  ["campaigns", "Campaign performance"],
 ] as const;
 
 export default async function ReportsPage({
@@ -82,6 +84,42 @@ export default async function ReportsPage({
           <article className="card kpi"><div className="kpi-copy"><span>Placements</span><strong>{data.placements}</strong></div></article>
           <article className="card kpi"><div className="kpi-copy"><span>Activity completion</span><strong>{data.activityCompletion}%</strong></div></article>
         </section>
+      ) : null}
+      {tab === "forecast" ? (
+        <div className="table-wrap">
+          <table>
+            <thead><tr>{["Currency", "Open deals", "Pipeline", "Weighted"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+            <tbody>
+              {data.forecast.length === 0 ? <tr><td colSpan={4}>No open opportunities in your scope.</td></tr> : data.forecast.map((row) => (
+                <tr key={row.currency}>
+                  <td>{row.currency}</td>
+                  <td>{row.count}</td>
+                  <td>{money(Number(row.amount), row.currency)}</td>
+                  <td>{money(Number(row.weighted), row.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {tab === "campaigns" ? (
+        <div className="table-wrap">
+          <table>
+            <thead><tr>{["Campaign", "Status", "Recipients", "Sent", "Start", "End"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+            <tbody>
+              {data.campaigns.length === 0 ? <tr><td colSpan={6}>No campaigns yet.</td></tr> : data.campaigns.map((row) => (
+                <tr key={row.name}>
+                  <td>{row.name}</td>
+                  <td>{row.status}</td>
+                  <td>{row.recipients}</td>
+                  <td>{row.sent ?? 0}</td>
+                  <td>{row.startDate ? String(row.startDate).slice(0, 10) : "—"}</td>
+                  <td>{row.endDate ? String(row.endDate).slice(0, 10) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
       {tab === "sales" ? (
         <>

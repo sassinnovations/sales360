@@ -39,6 +39,10 @@ test("six roles enforce the intended lead and admin access", () => {
   assert.equal(canWrite("sales_executive", "leads"), true);
   assert.equal(canWrite("support", "cases"), true);
   assert.equal(canWrite("manager", "leads"), true);
+  assert.equal(canAccess("sales_executive", "settings"), true);
+  assert.equal(canAccess("support", "settings"), true);
+  assert.equal(canAccess("support", "tracking"), false);
+  assert.equal(canAccess("manager", "tracking"), true);
   assert.equal(canManageTenant("super_admin"), true);
   assert.equal(canManageTenant("admin"), true);
   assert.equal(canManageTenant("manager"), false);

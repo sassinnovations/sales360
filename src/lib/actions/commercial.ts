@@ -297,8 +297,8 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
   const id = nid("camp");
   const now = nowIso();
   await run(
-    `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, created_at, updated_at, version)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, 1)`,
+    `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, from_name, from_email, template_subject, template_body, scheduled_at, created_at, updated_at, version)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, ?, ?, ?, ?, ?, 1)`,
     id,
     user.tenantId,
     name,
@@ -308,6 +308,11 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
     start || null,
     end || null,
     numberValue(formData.get("budget")),
+    text(formData.get("fromName")) || user.name,
+    text(formData.get("fromEmail")) || user.email,
+    text(formData.get("templateSubject")) || name,
+    text(formData.get("templateBody")) || text(formData.get("objective")) || null,
+    text(formData.get("scheduledAt")) || null,
     now,
     now,
   );

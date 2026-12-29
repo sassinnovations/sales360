@@ -78,6 +78,16 @@ export default async function DashboardPage() {
               <div className="kpi-copy"><span>Wins (closed)</span><strong>{data.wonCount}</strong><Trend value={data.trends.wins} /></div>
             </Link>
           ) : null}
+          <Link href="/activities" className="card kpi">
+            <div className="kpi-icon purple">✓</div>
+            <div className="kpi-copy"><span>Open tasks</span><strong>{data.openTasks}</strong></div>
+          </Link>
+          {canAccess(user.role, "campaigns") ? (
+            <Link href="/campaigns" className="card kpi">
+              <div className="kpi-icon blue">✉</div>
+              <div className="kpi-copy"><span>Campaigns sent</span><strong>{data.campaignSent}</strong><span className="muted">{data.campaignCount} campaign(s)</span></div>
+            </Link>
+          ) : null}
         </section>
       ) : canAccess(user.role, "requirements") ? (
         <section className="grid kpis">
@@ -133,10 +143,28 @@ export default async function DashboardPage() {
           ))}
         </article>
       </section>
+      {data.ownerPipeline.length ? (
+        <article className="card">
+          <div className="card-head"><h2>Pipeline by owner</h2></div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Owner</th><th>Open deals</th></tr></thead>
+              <tbody>
+                {data.ownerPipeline.map((row) => (
+                  <tr key={row.name}><td>{row.name}</td><td>{row.count}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </article>
+      ) : null}
       {sales && canAccess(user.role, "requirements") ? (
         <section className="grid kpis">
           <Link href="/requirements" className="card kpi"><div className="kpi-copy"><span>Open requirements</span><strong>{data.openRequirements}</strong></div></Link>
           <article className="card kpi"><div className="kpi-copy"><span>Overdue tasks</span><strong>{data.overdue}</strong></div></article>
+          {data.requirementStatus.map((row) => (
+            <article className="card kpi" key={row.status}><div className="kpi-copy"><span>{row.status} requirements</span><strong>{row.count}</strong></div></article>
+          ))}
         </section>
       ) : null}
     </div>

@@ -5,6 +5,7 @@ import { Notice, PageHeader, Pill } from "@/components/ui";
 import { saveRequirement } from "@/lib/actions/staffing";
 import { getCurrentUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import { STAFFING_TYPES } from "@/lib/crm-options";
 import { canAccess, canSeeCandidateRates, canWrite } from "@/lib/permissions";
 import { accountsFor, listRequirements, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
@@ -54,7 +55,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
             { name: "experience", label: "Experience" },
             { name: "location", label: "Location" },
             { name: "workMode", label: "Work mode", type: "select", options: ["Remote", "Hybrid", "On-site"].map((item) => ({ value: item, label: item })) },
-            { name: "employmentType", label: "Employment", type: "select", options: ["Contract", "Permanent"].map((item) => ({ value: item, label: item })) },
+            { name: "employmentType", label: "Employment", type: "select", options: STAFFING_TYPES.map((item) => ({ value: item, label: item })) },
             {
   name: "workAuthorization",
   label: "Work Authorization",

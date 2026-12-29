@@ -4,8 +4,9 @@ import { EntityForm } from "@/components/entity-form";
 import { Notice, PageHeader, Pill } from "@/components/ui";
 import { saveContact } from "@/lib/actions/crm";
 import { getCurrentUser } from "@/lib/auth";
+import { CONTACT_STAGES } from "@/lib/crm-options";
 import { canAccess, canWrite } from "@/lib/permissions";
-import { accountsFor, getContact } from "@/lib/queries";
+import { accountsFor, getContact, settingList, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
 
 export const instant = false;
@@ -49,12 +50,20 @@ export default async function ContactDetail({
           submitLabel="Save contact"
           hidden={{ id, version: String(contact.version ?? 1) }}
           fields={[
-            { name: "name", label: "Name", required: true, defaultValue: String(contact.name ?? "") },
+            { name: "firstName", label: "First name", defaultValue: String(contact.firstName ?? "") },
+            { name: "lastName", label: "Last name", defaultValue: String(contact.lastName ?? "") },
+            { name: "name", label: "Full name", required: true, defaultValue: String(contact.name ?? "") },
             { name: "accountId", label: "Account", type: "select", required: true, defaultValue: String(contact.accountId ?? ""), options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
-            { name: "title", label: "Title", defaultValue: String(contact.title ?? "") },
+            { name: "title", label: "Designation", defaultValue: String(contact.title ?? "") },
             { name: "department", label: "Department", defaultValue: String(contact.department ?? "") },
             { name: "email", label: "Email", type: "email", defaultValue: String(contact.email ?? "") },
             { name: "phone", label: "Phone", defaultValue: String(contact.phone ?? "") },
+            { name: "linkedinUrl", label: "LinkedIn URL", defaultValue: String(contact.linkedinUrl ?? ""), wide: true },
+            { name: "source", label: "Lead source", type: "select", defaultValue: String(contact.source ?? ""), options: (await settingList(user.tenantId, "lead_sources", [])).map((item) => ({ value: item, label: item })) },
+            { name: "stage", label: "Stage", type: "select", defaultValue: String(contact.stage ?? "New"), options: CONTACT_STAGES.map((item) => ({ value: item, label: item })) },
+            { name: "website", label: "Website", defaultValue: String(contact.website ?? "") },
+            { name: "industry", label: "Industry", defaultValue: String(contact.industry ?? "") },
+            { name: "ownerId", label: "Owner", type: "select", defaultValue: String(contact.ownerId ?? user.id), options: (await usersForPicker(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
             { name: "country", label: "Country", defaultValue: String(contact.country ?? "") },
             { name: "state", label: "State", defaultValue: String(contact.state ?? "") },
             { name: "city", label: "City", defaultValue: String(contact.city ?? "") },
@@ -67,6 +76,7 @@ export default async function ContactDetail({
         <article className="card stack">
           <p>{String(contact.title ?? "")} · <Link href={`/accounts/${contact.accountId}`}>{String(contact.accountName ?? "Account")}</Link></p>
           <p>{String(contact.email ?? "No email")} · {String(contact.phone ?? "No phone")}</p>
+          <p>LinkedIn: {String(contact.linkedinUrl ?? "—")} · Source: {String(contact.source ?? "—")} · Stage: {String(contact.stage ?? "—")}</p>
           <p>Location: {String(contact.city ?? "—")}, {String(contact.state ?? "—")}, {String(contact.country ?? "—")}</p>
           <p>Buying role: {String(contact.buyingRole ?? "Not set")} · Preferred channel: {String(contact.channel ?? "Email")}</p>
           <p>Consent <Pill value={String(contact.consent)} />. Check this before a campaign or email.</p>

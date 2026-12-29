@@ -104,6 +104,12 @@ export function EntityForm({
         if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return;
         if (!target.name || target instanceof HTMLInputElement && target.type === "file") return;
         setDirty(true);
+        setLocalErrors((current) => {
+          if (!current[target.name]) return current;
+          const next = { ...current };
+          delete next[target.name];
+          return next;
+        });
         const value =
           target instanceof HTMLInputElement && target.type === "checkbox"
             ? target.checked

@@ -130,11 +130,38 @@ export async function dashboard(user: SessionUser, period: { id?: string; from?:
       )
     : undefined;
   const overdue = await one<{ count: number }>(
-    `select count(*) as count from activities where tenant_id = ? and ${tasks.sql} and type = 'task' and status = 'open' and due_at < ?`,
+    `select count(*) as count from activities where tenant_id = ? and ${tasks.sql} and status in ('open','in_progress','pending') and due_at < ?`,
     user.tenantId,
     ...tasks.params,
     new Date().toISOString(),
   );
+  const openTasks = await one<{ count: number }>(
+    `select count(*) as count from activities where tenant_id = ? and ${tasks.sql} and status in ('open','in_progress','pending')`,
+    user.tenantId,
+    ...tasks.params,
+  );
+  const campaigns = canAccess(user.role, "campaigns")
+    ? await one<{ count: number; sent: number }>(
+        `select count(*) as count, coalesce(sum(sent_count), 0) as sent from campaigns where tenant_id = ?`,
+        user.tenantId,
+      )
+    : undefined;
+  const ownerPipeline = seeOpps
+    ? await all<{ name: string; count: number; amount: number }>(
+        `select coalesce(u.name, 'Unassigned') as name, count(*) as count, coalesce(sum(o.amount), 0) as amount
+         from opportunities o left join users u on u.id = o.owner_id
+         where o.tenant_id = ? and o.status = 'open' and ${sales.sql.split("owner_id").join("o.owner_id")}
+         group by u.id, u.name order by amount desc limit 8`,
+        user.tenantId,
+        ...sales.params,
+      )
+    : [];
+  const requirementStatus = seeStaffing
+    ? await all<{ status: string; count: number }>(
+        `select status, count(*) as count from requirements where tenant_id = ? group by status`,
+        user.tenantId,
+      )
+    : [];
   const meetings = await all<{ id: string; subject: string; dueAt: string }>(
     `select id, subject, due_at from activities
      where tenant_id = ? and ${tasks.sql} and type = 'meeting' and status = 'open' and due_at >= ?
@@ -302,6 +329,11 @@ export async function dashboard(user: SessionUser, period: { id?: string; from?:
     candidates: Number(candidates?.count ?? 0),
     openSubmissions: Number(openSubmissions?.count ?? 0),
     overdue: Number(overdue?.count ?? 0),
+    openTasks: Number(openTasks?.count ?? 0),
+    campaignCount: Number(campaigns?.count ?? 0),
+    campaignSent: Number(campaigns?.sent ?? 0),
+    ownerPipeline,
+    requirementStatus,
     meetings,
     dueToday,
     stageBars,
@@ -313,7 +345,18 @@ export async function dashboard(user: SessionUser, period: { id?: string; from?:
   };
 }
 
-type ListOpts = { q?: string; status?: string; sort?: string; page?: number };
+type ListOpts = {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  type?: string;
+  industry?: string;
+  region?: string;
+  ownerId?: string;
+  stage?: string;
+  view?: string;
+};
 
 function likeTerm(q?: string) {
   return `%${(q ?? "").trim().replace(/[%_]/g, "")}%`;
@@ -411,12 +454,30 @@ export async function listAccounts(user: SessionUser, opts: ListOpts) {
   } else if (!opts.status) {
     where.push("a.status != 'Archived'");
   }
+  if (opts.type) {
+    where.push("a.type = ?");
+    params.push(opts.type);
+  }
+  if (opts.industry) {
+    where.push("a.industry = ?");
+    params.push(opts.industry);
+  }
+  if (opts.region) {
+    where.push("a.region = ?");
+    params.push(opts.region);
+  }
+  if (opts.ownerId) {
+    where.push("a.owner_id = ?");
+    params.push(opts.ownerId);
+  }
   const total = await one<{ count: number }>(`select count(*) as count from accounts a where ${where.join(" and ")}`, ...params);
   const rows = await all(
-    `select a.*, u.name as owner_name,
+    `select a.*, u.name as owner_name, creator.name as created_by_name,
         (select coalesce(sum(amount),0) from opportunities o where o.account_id = a.id and o.tenant_id = a.tenant_id and o.status = 'open') as open_pipeline
-     from accounts a left join users u on u.id = a.owner_id
-     where ${where.join(" and ")} order by a.name limit 20`,
+     from accounts a
+     left join users u on u.id = a.owner_id
+     left join users creator on creator.id = a.created_by
+     where ${where.join(" and ")} order by a.name limit 80`,
     ...params,
   );
   return { rows, total: Number(total?.count ?? 0) };
@@ -425,7 +486,10 @@ export async function listAccounts(user: SessionUser, opts: ListOpts) {
 export async function getAccount(user: SessionUser, id: string) {
   await logCrossTenant(user, "accounts", id);
   const account = await one<Record<string, unknown>>(
-    `select a.*, u.name as owner_name from accounts a left join users u on u.id = a.owner_id where a.id = ? and a.tenant_id = ?`,
+    `select a.*, u.name as owner_name, creator.name as created_by_name from accounts a
+     left join users u on u.id = a.owner_id
+     left join users creator on creator.id = a.created_by
+     where a.id = ? and a.tenant_id = ?`,
     id,
     user.tenantId,
   );
@@ -470,13 +534,23 @@ export async function listContacts(user: SessionUser, opts: ListOpts) {
   const where = ["c.tenant_id = ?"];
   const params: (string | number | null)[] = [user.tenantId];
   if (opts.q) {
-    where.push("(c.name like ? or c.email like ? or c.title like ? or a.name like ?)");
+    where.push("(c.name like ? or c.email like ? or c.title like ? or a.name like ? or c.phone like ?)");
     const term = likeTerm(opts.q);
-    params.push(term, term, term, term);
+    params.push(term, term, term, term, term);
+  }
+  if (opts.ownerId) {
+    where.push("c.owner_id = ?");
+    params.push(opts.ownerId);
+  }
+  if (opts.stage) {
+    where.push("c.stage = ?");
+    params.push(opts.stage);
   }
   const rows = await all(
-    `select c.*, a.name as account_name from contacts c left join accounts a on a.id = c.account_id
-     where ${where.join(" and ")} order by c.name limit 40`,
+    `select c.*, a.name as account_name, u.name as owner_name from contacts c
+     left join accounts a on a.id = c.account_id
+     left join users u on u.id = c.owner_id
+     where ${where.join(" and ")} order by c.name limit 80`,
     ...params,
   );
   return rows;
@@ -501,6 +575,10 @@ export async function listOpportunities(user: SessionUser, opts: ListOpts & { st
   } else if (opts.status !== "all") {
     where.push("o.status = ?");
     params.push(opts.status);
+  }
+  if (opts.ownerId) {
+    where.push("o.owner_id = ?");
+    params.push(opts.ownerId);
   }
   if (opts.q) {
     where.push("(o.name like ? or a.name like ?)");
@@ -578,20 +656,30 @@ export async function pipelineBoard(user: SessionUser) {
     }));
 }
 
-export async function listActivities(user: SessionUser, opts: { view?: string; q?: string }) {
+export async function listActivities(user: SessionUser, opts: { view?: string; q?: string; ownerId?: string; type?: string }) {
   const scope = ownActivity(user, "a.owner_id");
   const where = [`a.tenant_id = ?`, scope.sql];
   const params: (string | number | null)[] = [user.tenantId, ...scope.params];
   if (opts.view === "overdue") {
-    where.push("a.type = 'task' and a.status = 'open' and a.due_at < ?");
+    where.push("a.status in ('open','in_progress','pending') and a.due_at < ?");
     params.push(new Date().toISOString());
   } else if (opts.view === "today") {
-    where.push("a.status = 'open' and a.due_at <= ?");
+    where.push("a.status in ('open','in_progress','pending') and a.due_at <= ?");
     params.push(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
   } else if (opts.view === "completed") {
     where.push("a.status = 'completed'");
+  } else if (opts.view === "calls") {
+    where.push("a.type = 'call'");
   } else {
-    where.push("a.status = 'open'");
+    where.push("a.status in ('open','in_progress','pending')");
+  }
+  if (opts.ownerId) {
+    where.push("a.owner_id = ?");
+    params.push(opts.ownerId);
+  }
+  if (opts.type) {
+    where.push("a.type = ?");
+    params.push(opts.type);
   }
   if (opts.q) {
     where.push("a.subject like ?");
@@ -825,7 +913,40 @@ export async function getCase(user: SessionUser, id: string) {
 }
 
 export async function listCampaigns(user: SessionUser) {
-  return await all(`select c.*, u.name as owner_name from campaigns c left join users u on u.id = c.owner_id where c.tenant_id = ?`, user.tenantId);
+  return await all(
+    `select c.*, u.name as owner_name,
+        (select count(*) from campaign_members m where m.campaign_id = c.id) as recipient_count
+     from campaigns c left join users u on u.id = c.owner_id
+     where c.tenant_id = ? order by c.created_at desc`,
+    user.tenantId,
+  );
+}
+
+export async function listCrmLists(tenantId: string) {
+  return await all<{ id: string; name: string }>(`select id, name from crm_lists where tenant_id = ? order by name`, tenantId);
+}
+
+export async function listWebsiteEnquiries(tenantId: string) {
+  return await all(`select * from website_enquiries where tenant_id = ? order by created_at desc limit 40`, tenantId);
+}
+
+export async function getTenantBySlug(slug: string) {
+  return await one<{ id: string; name: string; slug: string }>(`select id, name, slug from tenants where slug = ?`, slug);
+}
+
+export async function getProfile(userId: string) {
+  return await one<{
+    name: string;
+    email: string;
+    phone: string | null;
+    title: string | null;
+    photoUrl: string | null;
+    notifyEmail: number;
+    notifyTasks: number;
+  }>(
+    `select name, email, phone, title, photo_url, notify_email, notify_tasks from users where id = ?`,
+    userId,
+  );
 }
 
 export async function campaignDetail(user: SessionUser, id: string) {
@@ -1020,6 +1141,21 @@ export async function reports(user: SessionUser) {
     user.tenantId,
     ...sales.params,
   );
+  const forecast = await all<{ currency: string; amount: number; weighted: number; count: number }>(
+    `select currency, coalesce(sum(amount), 0) as amount, coalesce(sum(amount * probability / 100.0), 0) as weighted, count(*) as count
+     from opportunities where tenant_id = ? and ${sales.sql} and status = 'open'
+     group by currency order by currency`,
+    user.tenantId,
+    ...sales.params,
+  );
+  const campaignRows = canAccess(user.role, "campaigns")
+    ? await all<{ name: string; status: string; recipients: number; sent: number; startDate: string | null; endDate: string | null }>(
+        `select c.name, c.status, c.sent_count as sent, c.start_date, c.end_date,
+            (select count(*) from campaign_members m where m.campaign_id = c.id) as recipients
+         from campaigns c where c.tenant_id = ? order by c.created_at desc`,
+        user.tenantId,
+      )
+    : [];
   const cycle = await one<{ days: number }>(
     `select coalesce(avg(extract(epoch from (closed_at::timestamptz - created_at::timestamptz)) / 86400.0), 0) as days
      from opportunities where tenant_id = ? and ${sales.sql} and status = 'won' and closed_at is not null`,
@@ -1103,6 +1239,8 @@ export async function reports(user: SessionUser) {
     })),
     sources,
     team,
+    forecast,
+    campaigns: campaignRows,
     definitions: [
       ["Lead conversion rate", "Converted leads divided by leads that are not archived."],
       ["Opportunity win rate", "Closed-won opportunities divided by all closed opportunities."],

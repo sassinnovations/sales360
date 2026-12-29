@@ -49,7 +49,7 @@ export default async function AccountDetail({
       <Tabs base={`/accounts/${id}`} current={tab} tabs={tabs.map(([value, label]) => ({ id: value, label }))} />
       {tab === "overview" ? (
         <article className="card stack">
-          <p><Pill value={String(account.account_status ?? "New")} />{" · "}{String(account.type ?? "")}{" · "}{String(account.industry ?? "")}</p>
+          <p><Pill value={String(account.accountStatus ?? account.account_status ?? "New")} />{" · "}{String(account.type ?? "")}{" · "}{String(account.industry ?? "")}</p>
           <p>
             <strong>Location:</strong> {String(account.city ?? "")}
             {account.state ? `, ${String(account.state)}` : ""}
@@ -57,14 +57,16 @@ export default async function AccountDetail({
           </p>
           <p>Region: {String(account.region ?? "")}</p>
           <p>Website: {String(account.website ?? "")}</p>
-          <p>LinkedIn: {String(account.linkedin_url ?? "")}</p>
+          <p>LinkedIn: {String(account.linkedinUrl ?? account.linkedin_url ?? "—")}</p>
            <p>
             Annual Revenue:{" "}
-            {account.annual_revenue == null
+            {(account.annualRevenue ?? account.annual_revenue) == null
             ? "Not provided"
-            : money(Number(account.annual_revenue), user.currency)}
+            : money(Number(account.annualRevenue ?? account.annual_revenue), user.currency)}
            </p>
+           <p>Address: {String(account.address ?? "—")}</p>
            <p>Owner: {String(account.ownerName ?? "")}</p>
+           <p>Created by: {String(account.createdByName ?? "—")}</p>
            <p>Open pipeline visible to you: {money(data.openPipeline, user.currency)}</p>
         </article>
       ) : null}
@@ -80,8 +82,8 @@ export default async function AccountDetail({
         <div className="card stack">
           {data.opportunities.length === 0 ? <p className="muted">No opportunities in your scope.</p> : null}
           {data.opportunities.map((row) => {
-            const opp = row as { id: string; name: string; amount: number; currency: string; status: string; stageName: string };
-            return <p key={opp.id}><Link href={`/opportunities/${opp.id}`}>{opp.name}</Link> · {opp.stageName} · {money(opp.amount, opp.currency)} · {opp.status}</p>;
+            const opp = row as { id: string; name: string; amount: number; currency: string; status: string; stageName: string; closeDate?: string; engagementModel?: string };
+            return <p key={opp.id}><Link href={`/opportunities/${opp.id}`}>{opp.name}</Link> · {opp.stageName} · {opp.status} · {opp.engagementModel || "No engagement model"} · {money(opp.amount, opp.currency)} · close {String(opp.closeDate ?? "").slice(0, 10)}</p>;
           })}
         </div>
       ) : null}
