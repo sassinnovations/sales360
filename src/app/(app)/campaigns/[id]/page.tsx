@@ -55,6 +55,8 @@ export default async function CampaignDetail({
         <p>Subject: {String(data.campaign.templateSubject ?? data.campaign.name)}</p>
         {data.campaign.scheduledAt ? <p>Scheduled {String(data.campaign.scheduledAt)}</p> : null}
         <p>Sent {Number(data.campaign.sentCount ?? 0)} · status {String(data.campaign.status)}</p>
+        <p>Start {String(data.campaign.startDate ?? "—").slice(0, 10)} · End {String(data.campaign.endDate ?? "—").slice(0, 10)} · Recipients {data.members.length}</p>
+        <p>Analytics: {Number(data.campaign.sentCount ?? 0)} sent of {data.members.length} recipients · {ready} ready · {data.members.filter((row) => (row as { status: string }).status === "Suppressed").length} suppressed</p>
 
         <p>
           Attribution model: {String(data.campaign.attribution)}.

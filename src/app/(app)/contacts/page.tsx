@@ -31,7 +31,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
         action={
           writable ? (
             <span className="page-actions">
-              <Link className="btn-ghost" href="/contacts/import">Import CSV</Link>
+              <Link className="btn-ghost" href="/contacts/import">Upload contact list</Link>
               <Link className="btn-primary" href="/contacts?new=1">New contact</Link>
             </span>
           ) : null
@@ -80,11 +80,11 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
       {writable ? <BulkActions kind="contacts" owners={owners} campaigns={campaigns} /> : null}
       <div className="table-wrap">
         <table>
-          <thead><tr>{writable ? <th></th> : null}{["Name", "Account", "Designation", "Email", "Phone", "Stage", "Owner", "Consent", "Actions"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+          <thead><tr>{writable ? <th></th> : null}{["Name", "Company", "Designation", "Email", "Phone", "Stage", "LinkedIn", "Source", "Owner", "Consent", "Actions"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={writable ? 10 : 9}>
+                <td colSpan={writable ? 12 : 11}>
                   {q(sp.q) ? `No contacts match “${q(sp.q)}”.` : "No contacts yet."}
                 </td>
               </tr>
@@ -100,6 +100,8 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                   <td>{contact.email}</td>
                   <td>{contact.phone}</td>
                   <td>{contact.stage || "—"}</td>
+                  <td>{contact.linkedinUrl || "—"}</td>
+                  <td>{contact.source || "—"}</td>
                   <td>{contact.ownerName || "—"}</td>
                   <td><Pill value={String(contact.consent)} /></td>
                   <td>{writable ? <Link className="btn-ghost" href={`/contacts/${contact.id}?edit=1`}>Edit</Link> : "—"}</td>

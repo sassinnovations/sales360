@@ -99,8 +99,10 @@ export async function seedIfEmpty(db: Database) {
       ["stg_prop", "Value Proposition", 50, 2, "open"],
       ["stg_qual", "Qualification", 10, 3, "open"],
       ["stg_neg", "Negotiation", 75, 4, "open"],
-      ["stg_won", "Closed Won", 100, 5, "won"],
-      ["stg_lost", "Closed Lost", 0, 6, "lost"],
+      ["stg_progress", "In Progress", 40, 5, "open"],
+      ["stg_hold", "Hold", 20, 6, "open"],
+      ["stg_won", "Closed Won", 100, 7, "won"],
+      ["stg_lost", "Closed Lost", 0, 8, "lost"],
     ];
     for (const [id, name, probability, sort, kind] of stages) {
       await run(

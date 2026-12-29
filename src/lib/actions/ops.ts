@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { all, one, run } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { websiteDomain } from "@/lib/crm-options";
-import { csvObjects } from "@/lib/csv";
+import { spreadsheetObjects } from "@/lib/spreadsheet";
 import { sendMail } from "@/lib/mail";
 import { canWrite } from "@/lib/permissions";
 import { hashPassword, verifyPassword } from "@/lib/password";
@@ -23,11 +23,16 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
   if (kind === "accounts" && !canWrite(user.role, "accounts")) return { error: "You do not have access to import accounts." };
   if (kind === "contacts" && !canWrite(user.role, "contacts")) return { error: "You do not have access to import contacts." };
   const file = formData.get("file");
-  if (!(file instanceof File) || !file.size) return { error: "Choose a CSV file." };
-  const parsed = csvObjects(await file.text());
+  if (!(file instanceof File) || !file.size) return { error: "Choose a CSV or Excel file." };
+  let parsed;
+  try {
+    parsed = await spreadsheetObjects(file);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The file could not be read." };
+  }
   if (!parsed.records.length) return { error: "The file has no data rows." };
   const map = Object.fromEntries(
-    ["name", "firstName", "lastName", "company", "email", "phone", "title", "industry", "website", "country", "region", "type", "linkedin", "source", "ownerEmail"].map((key) => [
+    ["name", "firstName", "lastName", "company", "email", "phone", "title", "industry", "website", "country", "region", "type", "linkedin", "source", "ownerEmail", "revenue", "address", "stage"].map((key) => [
       key,
       text(formData.get(`map_${key}`)),
     ]),
@@ -52,16 +57,19 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
         continue;
       }
       await run(
-        `insert into accounts (id, tenant_id, name, type, industry, website, region, country, owner_id, status, health, account_status, website_domain, created_by, created_at, updated_at, version)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'Watch', 'New', ?, ?, ?, ?, 1)`,
+        `insert into accounts (id, tenant_id, name, type, industry, website, linkedin_url, annual_revenue, region, country, address, owner_id, status, health, account_status, website_domain, created_by, created_at, updated_at, version)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'Watch', 'New', ?, ?, ?, ?, 1)`,
         nid("acc"),
         user.tenantId,
         name,
         mapped(record, map, "type") || "Prospect",
         mapped(record, map, "industry") || null,
         website || null,
+        mapped(record, map, "linkedin") || null,
+        mapped(record, map, "revenue") ? Number(mapped(record, map, "revenue")) : null,
         mapped(record, map, "region") || null,
         mapped(record, map, "country") || null,
+        mapped(record, map, "address") || null,
         user.id,
         domain || null,
         user.id,
@@ -114,7 +122,7 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
       }
       await run(
         `insert into contacts (id, tenant_id, account_id, name, first_name, last_name, title, email, phone, linkedin_url, source, stage, website, industry, country, owner_id, consent, created_at, updated_at, version)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, ?, ?, ?, 'unknown', ?, ?, 1)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, 1)`,
         nid("con"),
         user.tenantId,
         accountId,
@@ -126,10 +134,13 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
         phone || null,
         mapped(record, map, "linkedin") || null,
         mapped(record, map, "source") || "Import",
+        mapped(record, map, "stage") || "New",
         mapped(record, map, "website") || null,
         mapped(record, map, "industry") || null,
         mapped(record, map, "country") || null,
-        user.id,
+        (mapped(record, map, "ownerEmail")
+          ? (await one<{ id: string }>(`select id from users where tenant_id = ? and lower(email) = lower(?)`, user.tenantId, mapped(record, map, "ownerEmail")))?.id
+          : null) || user.id,
         now,
         now,
       );
@@ -145,6 +156,17 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
     summary: `Imported ${created} ${kind}; skipped ${skipped} duplicates or incomplete rows.`,
   });
   redirect(`/${kind}?notice=${encodeURIComponent(`Imported ${created}. Skipped ${skipped}.`)}`);
+}
+
+export async function previewImportHeaders(formData: FormData) {
+  const file = formData.get("file");
+  if (!(file instanceof File) || !file.size) return { error: "Choose a CSV or Excel file." };
+  try {
+    const parsed = await spreadsheetObjects(file);
+    return { headers: parsed.headers };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The file could not be read." };
+  }
 }
 
 export async function bulkUpdate(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -236,15 +258,22 @@ export async function sendCampaign(formData: FormData) {
 export async function updateProfile(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await getCurrentUser();
   const name = text(formData.get("name"));
+  const email = text(formData.get("email")).toLowerCase();
   const phone = text(formData.get("phone"));
   const title = text(formData.get("title"));
   const photoUrl = text(formData.get("photoUrl"));
   const fields: Record<string, string> = {};
   if (!name) fieldError(fields, "name", "Name is required.");
+  if (!isEmail(email)) fieldError(fields, "email", "Enter a valid email address.");
+  const taken = email
+    ? await one(`select id from users where tenant_id = ? and lower(email) = ? and id <> ?`, user.tenantId, email, user.id)
+    : undefined;
+  if (taken) fieldError(fields, "email", "That email is already used in this workspace.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
   await run(
-    `update users set name = ?, phone = ?, title = ?, photo_url = ?, notify_email = ?, notify_tasks = ? where id = ? and tenant_id = ?`,
+    `update users set name = ?, email = ?, phone = ?, title = ?, photo_url = ?, notify_email = ?, notify_tasks = ? where id = ? and tenant_id = ?`,
     name,
+    email,
     phone || null,
     title || null,
     photoUrl || null,

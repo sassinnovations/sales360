@@ -227,6 +227,8 @@ create table if not exists activities (
   owner_id text,
   related_type text,
   related_id text,
+  account_id text,
+  contact_id text,
   outcome text,
   disposition text,
   source_rule_id text,
@@ -434,6 +436,8 @@ create table if not exists campaigns (
   from_email text,
   template_subject text,
   template_body text,
+  template_id text,
+  list_id text,
   scheduled_at text,
   sent_count integer not null default 0,
   created_at text not null,
@@ -464,6 +468,16 @@ create table if not exists website_enquiries (
   company text,
   message text,
   page_url text,
+  created_at text not null
+);
+
+create table if not exists email_templates (
+  id text primary key,
+  tenant_id text not null,
+  name text not null,
+  subject text not null,
+  body text not null,
+  created_by text,
   created_at text not null
 );
 

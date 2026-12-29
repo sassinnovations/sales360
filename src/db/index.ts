@@ -97,8 +97,12 @@ async function ensureColumns() {
     ...["first_name", "last_name", "linkedin_url", "source", "stage", "website", "industry"].map((column) => ({ table: "contacts", column, definition: "text" })),
     { table: "opportunities", column: "engagement_model", definition: "text" },
     { table: "activities", column: "disposition", definition: "text" },
+    { table: "activities", column: "account_id", definition: "text" },
+    { table: "activities", column: "contact_id", definition: "text" },
     ...["from_name", "from_email", "template_subject", "template_body", "scheduled_at"].map((column) => ({ table: "campaigns", column, definition: "text" })),
     { table: "campaigns", column: "sent_count", definition: "integer not null default 0" },
+    { table: "campaigns", column: "template_id", definition: "text" },
+    { table: "campaigns", column: "list_id", definition: "text" },
     { table: "users", column: "photo_url", definition: "text" },
     { table: "users", column: "notify_email", definition: "integer not null default 1" },
     { table: "users", column: "notify_tasks", definition: "integer not null default 1" },
@@ -115,6 +119,15 @@ async function ensureColumns() {
     record_type text not null,
     record_id text not null,
     primary key (list_id, record_type, record_id)
+  )`);
+  await query(`create table if not exists email_templates (
+    id text primary key,
+    tenant_id text not null,
+    name text not null,
+    subject text not null,
+    body text not null,
+    created_by text,
+    created_at text not null
   )`);
   await query(`create table if not exists website_enquiries (
     id text primary key,
@@ -160,6 +173,27 @@ async function ensureColumns() {
   ];
   for (const [from, to] of roleMap) {
     await query("update users set role = ? where role = ?", [to, from]);
+  }
+  const pipelines = await query(`select id, tenant_id from pipelines`);
+  for (const pipeline of pipelines.rows) {
+    const tenantId = String(pipeline.tenant_id);
+    const pipelineId = String(pipeline.id);
+    const existingStages = await query(`select name, sort_order from stages where pipeline_id = ?`, [pipelineId]);
+    const names = new Set(existingStages.rows.map((row) => String(row.name)));
+    const maxSort = existingStages.rows.reduce((max, row) => Math.max(max, Number(row.sort_order ?? 0)), 0);
+    const extras: [string, number, number, string][] = [
+      ["In Progress", 40, maxSort + 1, "open"],
+      ["Hold", 20, maxSort + 2, "open"],
+      ["Closed Won", 100, maxSort + 3, "won"],
+      ["Closed Lost", 0, maxSort + 4, "lost"],
+    ];
+    for (const [name, probability, sort, kind] of extras) {
+      if (names.has(name)) continue;
+      await query(
+        `insert into stages (id, tenant_id, pipeline_id, name, probability, sort_order, kind) values (?, ?, ?, ?, ?, ?, ?)`,
+        [`stg_${pipelineId}_${name.toLowerCase().replace(/\s+/g, "_")}`, tenantId, pipelineId, name, probability, sort, kind],
+      );
+    }
   }
   await query("update users set name = 'Sass Innovations' where lower(email) = 'info@sassinnovations.com' and name = 'Priya Shah'");
   await query(

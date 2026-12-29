@@ -27,7 +27,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
         }
       />
       <Notice text={q(sp.notice)} />
-      <p className="muted">Drag a card between open stages. Closed-won and closed-lost stay on the opportunity record.</p>
+      <p className="muted">Drag a card between stages, including In Progress and Hold. Closed Won and Closed Lost stay on the opportunity record.</p>
       <PipelineBoard columns={columns} />
     </div>
   );

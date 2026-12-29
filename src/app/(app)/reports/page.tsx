@@ -18,8 +18,11 @@ const TABS = [
   ["winloss", "Win / loss"],
   ["team", "Team performance"],
   ["staffing", "Staffing reports"],
+  ["pipeline", "Pipeline reports"],
   ["forecast", "Revenue forecast"],
   ["campaigns", "Campaign performance"],
+  ["open", "Open activity"],
+  ["closed", "Closed activity"],
 ] as const;
 
 export default async function ReportsPage({
@@ -96,6 +99,43 @@ export default async function ReportsPage({
                   <td>{row.count}</td>
                   <td>{money(Number(row.amount), row.currency)}</td>
                   <td>{money(Number(row.weighted), row.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {tab === "pipeline" ? (
+        <div className="table-wrap">
+          <table>
+            <thead><tr>{["Deal stage", "Currency", "Deals", "Amount"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+            <tbody>
+              {data.pipelineStages.length === 0 ? <tr><td colSpan={4}>No opportunities in your scope.</td></tr> : data.pipelineStages.map((row) => (
+                <tr key={`${row.name}-${row.currency}`}>
+                  <td>{row.name}</td>
+                  <td>{row.currency}</td>
+                  <td>{row.count}</td>
+                  <td>{money(Number(row.amount), row.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {tab === "open" || tab === "closed" ? (
+        <div className="table-wrap">
+          <table>
+            <thead><tr>{["Task", "Type", "Status", "Due", "Owner"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+            <tbody>
+              {(tab === "open" ? data.openActivities : data.closedActivities).length === 0 ? (
+                <tr><td colSpan={5}>{tab === "open" ? "No open activities." : "No closed activities."}</td></tr>
+              ) : (tab === "open" ? data.openActivities : data.closedActivities).map((row) => (
+                <tr key={row.id}>
+                  <td><Link href="/activities">{row.subject}</Link></td>
+                  <td>{row.type}</td>
+                  <td>{row.status}</td>
+                  <td>{row.dueAt ? String(row.dueAt).slice(0, 10) : "—"}</td>
+                  <td>{row.ownerName || "—"}</td>
                 </tr>
               ))}
             </tbody>
