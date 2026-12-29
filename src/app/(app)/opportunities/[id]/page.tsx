@@ -5,6 +5,7 @@ import { Notice, PageHeader } from "@/components/ui";
 import { saveOpportunity } from "@/lib/actions/crm";
 import { getCurrentUser } from "@/lib/auth";
 import { formatWhen, money } from "@/lib/format";
+import { DEAL_CURRENCIES, ENGAGEMENT_MODELS } from "@/lib/crm-options";
 import { canAccess, canWrite } from "@/lib/permissions";
 import { accountsFor, getOpportunity, settingList, stagesFor, timeline, usersInTenant } from "@/lib/queries";
 import { q } from "@/lib/search";
@@ -39,6 +40,7 @@ export default async function OpportunityDetail({
         <p><Link href={`/accounts/${opp.accountId}`}>{String(opp.accountName)}</Link> · {String(opp.stageName)} · {money(Number(opp.amount), String(opp.currency))}</p>
         <p>Probability {String(opp.probability)}% · Weighted {money(Number(opp.amount) * Number(opp.probability) / 100, String(opp.currency))}</p>
         <p>Close {String(opp.closeDate ?? "").slice(0, 10)} · Owner {String(opp.ownerName)} · {String(opp.serviceLine ?? "")}</p>
+        <p>Status {String(opp.status)} · Engagement {String(opp.engagementModel ?? "—")} · {String(opp.currency)}</p>
         {opp.lostReason ? <p>Lost reason: {String(opp.lostReason)}</p> : null}
       </article>
       {q(sp.edit) === "1" && canWrite(user.role, "opportunities") ? (
@@ -53,7 +55,11 @@ export default async function OpportunityDetail({
             { name: "ownerId", label: "Owner", type: "select", defaultValue: String(opp.ownerId ?? ""), options: (await usersInTenant(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
             { name: "stageId", label: "Stage", type: "select", defaultValue: String(opp.stageId), options: stages.map((stage) => ({ value: stage.id, label: stage.name })) },
             { name: "amount", label: "Amount", type: "number", defaultValue: String(opp.amount) },
-            { name: "currency", label: "Currency", defaultValue: String(opp.currency) },
+            { name: "currency", label: "Currency", type: "select", defaultValue: String(opp.currency), options: DEAL_CURRENCIES.map((item) => ({ value: item, label: item })) },
+            { name: "engagementModel", label: "Engagement model", type: "select", defaultValue: String(opp.engagementModel ?? ""), options: ENGAGEMENT_MODELS.map((item) => ({ value: item, label: item })) },
+            ...(opp.status === "open" || opp.status === "hold"
+              ? [{ name: "status", label: "Status", type: "select" as const, defaultValue: String(opp.status), options: [{ value: "open", label: "In progress" }, { value: "hold", label: "Hold" }] }]
+              : []),
             { name: "closeDate", label: "Expected close", type: "date", defaultValue: String(opp.closeDate ?? "").slice(0, 10) },
             { name: "serviceLine", label: "Service line", type: "select", defaultValue: String(opp.serviceLine ?? ""), options: (await settingList(user.tenantId, "service_lines", [])).map((item) => ({ value: item, label: item })) },
             { name: "lostReason", label: "Lost reason", type: "select", defaultValue: String(opp.lostReason ?? ""), options: (await settingList(user.tenantId, "lost_reasons", [])).map((item) => ({ value: item, label: item })) },

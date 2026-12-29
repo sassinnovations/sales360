@@ -22,6 +22,8 @@ const CRM_READ = [
   "assistant",
   "search",
   "notifications",
+  "settings",
+  "tracking",
 ] as const;
 
 const GRANTS: Record<Role, "*" | string[]> = {
@@ -49,6 +51,8 @@ const GRANTS: Record<Role, "*" | string[]> = {
     "assistant",
     "search",
     "notifications",
+    "settings",
+    "tracking",
   ],
   sales_executive: [
     "dashboard",
@@ -63,6 +67,8 @@ const GRANTS: Record<Role, "*" | string[]> = {
     "assistant",
     "search",
     "notifications",
+    "settings",
+    "tracking",
   ],
   support: [
     "dashboard",
@@ -75,6 +81,7 @@ const GRANTS: Record<Role, "*" | string[]> = {
     "assistant",
     "search",
     "notifications",
+    "settings",
   ],
   viewer: [...CRM_READ],
 };
@@ -164,11 +171,13 @@ export const NAV: NavItem[] = [
   { group: "Main", href: "/activities", label: "Activities", module: "activities" },
   { group: "Main", href: "/requirements", label: "IT Staffing", module: "requirements" },
   { group: "Main", href: "/proposals", label: "Proposals", module: "proposals" },
+  { group: "Main", href: "/campaigns", label: "Email Campaign", module: "campaigns" },
   { group: "Main", href: "/reports", label: "Reports", module: "reports" },
   { group: "Main", href: "/assistant", label: "AI Assistant", module: "assistant" },
+  { group: "Main", href: "/settings", label: "Settings", module: "settings" },
   { group: "Main", href: "/admin", label: "Admin", module: "admin" },
   { group: "More", href: "/pipeline", label: "Pipeline board", module: "pipeline" },
-  { group: "More", href: "/campaigns", label: "Campaigns", module: "campaigns" },
+  { group: "More", href: "/tracking", label: "Website tracking", module: "tracking" },
   { group: "More", href: "/contracts", label: "Contracts", module: "contracts" },
   { group: "More", href: "/renewals", label: "Renewals", module: "renewals" },
   { group: "More", href: "/cases", label: "Support cases", module: "cases" },
@@ -182,6 +191,7 @@ export function navFor(role: Role) {
   return NAV.filter((item) => {
     if (item.module === "admin") return canManageTenant(role);
     if (item.module === "audit") return canAccess(role, "audit") || canManageTenant(role);
+    if (item.module === "settings") return true;
     return canAccess(role, item.module);
   });
 }

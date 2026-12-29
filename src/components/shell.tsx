@@ -23,6 +23,8 @@ const ICONS: Record<string, string> = {
   "/reports": "reports",
   "/assistant": "assistant",
   "/admin": "admin",
+  "/settings": "admin",
+  "/tracking": "reports",
   "/pipeline": "opportunities",
   "/campaigns": "reports",
   "/contracts": "proposals",
@@ -60,6 +62,8 @@ const TITLES: [string, string][] = [
   ["/cases", "Support cases"],
   ["/renewals", "Renewals"],
   ["/notifications", "Notifications"],
+  ["/settings", "Settings"],
+  ["/tracking", "Website tracking"],
   ["/audit", "Audit logs"],
   ["/search", "Search"],
 ];
@@ -227,6 +231,7 @@ export function Shell({
               <strong>{user.name}</strong>
               <span>{user.email}</span>
               <span>{roleLabel(user.role)}</span>
+              <Link href="/settings">Profile settings</Link>
               <form action={logout}>
                 <button className="btn-ghost" type="submit">Sign out</button>
               </form>

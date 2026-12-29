@@ -19,7 +19,7 @@ export default async function RequirementDetail({ params }: { params: Promise<{ 
     <div className="stack">
       <PageHeader eyebrow={String(item.accountName)} title={String(item.title)} />
       <article className="card stack">
-        <p><Pill value={String(item.status)} /> · {String(item.positions)} position(s) · {String(item.workMode ?? "")} · {String(item.location ?? "")}</p>
+        <p><Pill value={String(item.status)} /> · {String(item.positions)} position(s) · {String(item.employmentType ?? "Type not set")} · {String(item.workMode ?? "")} · {String(item.location ?? "")}</p>
         <p>{String(item.skills ?? "")} · {String(item.experience ?? "")}</p>
         {canSeeCandidateRates(user.role) ? <p>Rate {money(Number(item.rateMin), user.currency)} – {money(Number(item.rateMax), user.currency)}</p> : <p>Commercial rates are hidden for your role.</p>}
         <p>{String(item.description ?? "")}</p>

@@ -33,6 +33,9 @@ create table if not exists users (
   reset_expires text,
   mfa_enabled integer not null default 0,
   mfa_code text,
+  photo_url text,
+  notify_email integer not null default 1,
+  notify_tasks integer not null default 1,
   created_at text not null,
   unique (tenant_id, email)
 );
@@ -96,6 +99,9 @@ create table if not exists accounts (
   health_reason text,
   parent_id text,
   phone text,
+  address text,
+  created_by text,
+  website_domain text,
   created_at text not null,
   updated_at text not null,
   version integer not null default 1
@@ -106,6 +112,8 @@ create table if not exists contacts (
   tenant_id text not null,
   account_id text,
   name text not null,
+  first_name text,
+  last_name text,
   title text,
   department text,
   email text,
@@ -119,6 +127,11 @@ create table if not exists contacts (
   consent text not null default 'unknown',
   is_primary integer not null default 0,
   owner_id text,
+  linkedin_url text,
+  source text,
+  stage text,
+  website text,
+  industry text,
   created_at text not null,
   updated_at text not null,
   version integer not null default 1
@@ -182,6 +195,7 @@ create table if not exists opportunities (
   close_date text,
   service_line text,
   customer_type text,
+  engagement_model text,
   competitors text,
   status text not null,
   lost_reason text,
@@ -214,6 +228,7 @@ create table if not exists activities (
   related_type text,
   related_id text,
   outcome text,
+  disposition text,
   source_rule_id text,
   created_at text not null,
   updated_at text not null,
@@ -415,9 +430,41 @@ create table if not exists campaigns (
   budget real,
   status text not null,
   attribution text,
+  from_name text,
+  from_email text,
+  template_subject text,
+  template_body text,
+  scheduled_at text,
+  sent_count integer not null default 0,
   created_at text not null,
   updated_at text not null,
   version integer not null default 1
+);
+
+create table if not exists crm_lists (
+  id text primary key,
+  tenant_id text not null,
+  name text not null,
+  created_by text,
+  created_at text not null
+);
+
+create table if not exists crm_list_members (
+  list_id text not null,
+  record_type text not null,
+  record_id text not null,
+  primary key (list_id, record_type, record_id)
+);
+
+create table if not exists website_enquiries (
+  id text primary key,
+  tenant_id text not null,
+  name text not null,
+  email text,
+  company text,
+  message text,
+  page_url text,
+  created_at text not null
 );
 
 create table if not exists campaign_members (

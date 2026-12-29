@@ -93,11 +93,43 @@ async function ensureColumns() {
     { table: "accounts", column: "linkedin_url", definition: "text" },
     { table: "accounts", column: "account_status", definition: "text not null default 'New'" },
     ...["category", "work_authorization", "requirement_date"].map((column) => ({ table: "requirements", column, definition: "text" })),
+    ...["address", "created_by", "website_domain"].map((column) => ({ table: "accounts", column, definition: "text" })),
+    ...["first_name", "last_name", "linkedin_url", "source", "stage", "website", "industry"].map((column) => ({ table: "contacts", column, definition: "text" })),
+    { table: "opportunities", column: "engagement_model", definition: "text" },
+    { table: "activities", column: "disposition", definition: "text" },
+    ...["from_name", "from_email", "template_subject", "template_body", "scheduled_at"].map((column) => ({ table: "campaigns", column, definition: "text" })),
+    { table: "campaigns", column: "sent_count", definition: "integer not null default 0" },
+    { table: "users", column: "photo_url", definition: "text" },
+    { table: "users", column: "notify_email", definition: "integer not null default 1" },
+    { table: "users", column: "notify_tasks", definition: "integer not null default 1" },
   ];
+  await query(`create table if not exists crm_lists (
+    id text primary key,
+    tenant_id text not null,
+    name text not null,
+    created_by text,
+    created_at text not null
+  )`);
+  await query(`create table if not exists crm_list_members (
+    list_id text not null,
+    record_type text not null,
+    record_id text not null,
+    primary key (list_id, record_type, record_id)
+  )`);
+  await query(`create table if not exists website_enquiries (
+    id text primary key,
+    tenant_id text not null,
+    name text not null,
+    email text,
+    company text,
+    message text,
+    page_url text,
+    created_at text not null
+  )`);
   const existing = await query(
     `select table_name, column_name from information_schema.columns
      where table_schema = 'public'
-       and table_name in ('campaign_members', 'contracts', 'leads', 'contacts', 'opportunities', 'accounts', 'requirements')`,
+       and table_name in ('campaign_members', 'contracts', 'leads', 'contacts', 'opportunities', 'accounts', 'requirements', 'activities', 'campaigns', 'users')`,
   );
   const have = new Set(existing.rows.map((row) => `${row.table_name}.${row.column_name}`));
   for (const column of wanted) {

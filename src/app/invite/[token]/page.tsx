@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { EntityForm } from "@/components/entity-form";
 import { acceptInvite } from "@/lib/actions/auth";
 
@@ -20,6 +21,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             { name: "terms", label: "I accept the workspace terms", type: "checkbox", required: true },
           ]}
         />
+        <p className="muted" style={{ margin: 0, textAlign: "center" }}>
+          Already activated? <Link href="/login" className="text-link">Sign in</Link> · <Link href="/forgot" className="text-link">Reset password</Link>
+        </p>
       </div>
     </main>
   );
