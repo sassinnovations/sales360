@@ -39,7 +39,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
         action={
           writable ? (
             <span className="page-actions">
-              <Link className="btn-ghost" href="/accounts/import">Import CSV</Link>
+              <Link className="btn-ghost" href="/accounts/import">Import CSV / Excel</Link>
               <Link className="btn-primary" href="/accounts?new=1">New account</Link>
             </span>
           ) : null
@@ -91,19 +91,22 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
       {writable ? <BulkActions kind="accounts" owners={owners} /> : null}
       <div className="table-wrap">
         <table>
-          <thead><tr>{writable ? <th></th> : null}{["Account", "Type", "Industry", "Region", "Owner", "Created by", "Account Status", "Open pipeline"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+          <thead><tr>{writable ? <th></th> : null}{["Account", "Industry", "Website", "LinkedIn", "Revenue", "Region", "Owner", "Created by", "Address", "Account Status", "Open pipeline"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
-            {data.rows.length === 0 ? <tr><td colSpan={writable ? 9 : 8}>No accounts match.</td></tr> : data.rows.map((row) => {
+            {data.rows.length === 0 ? <tr><td colSpan={writable ? 12 : 11}>No accounts match.</td></tr> : data.rows.map((row) => {
               const account = row as Record<string, string | number | null>;
               return (
                 <tr key={String(account.id)}>
                   {writable ? <td><input form="bulk-form" type="checkbox" name="ids" value={String(account.id)} aria-label={`Select ${account.name}`} /></td> : null}
                   <td><Link href={`/accounts/${account.id}`}>{account.name}</Link></td>
-                  <td>{account.type}</td>
                   <td>{account.industry}</td>
-                  <td>{account.region}</td>
+                  <td>{account.website || "—"}</td>
+                  <td>{account.linkedinUrl || "—"}</td>
+                  <td>{account.annualRevenue == null ? "—" : money(Number(account.annualRevenue), user.currency)}</td>
+                  <td>{account.region || account.country || "—"}</td>
                   <td>{account.ownerName}</td>
                   <td>{account.createdByName || "—"}</td>
+                  <td>{account.address || "—"}</td>
                   <td><Pill value={String(account.accountStatus ?? account.account_status ?? "New")} /></td>
                   <td>{money(Number(account.openPipeline ?? 0), user.currency)}</td>
                 </tr>

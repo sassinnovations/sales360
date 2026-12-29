@@ -586,7 +586,7 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
   if (stage?.kind === "lost" && !lostReason) fieldError(fields, "lostReason", "Closed-lost requires a reason.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
   const requestedStatus = text(formData.get("status"));
-  const status = stage!.kind === "won" ? "won" : stage!.kind === "lost" ? "lost" : requestedStatus === "hold" ? "hold" : "open";
+  const status = stage!.kind === "won" ? "won" : stage!.kind === "lost" ? "lost" : stage!.name === "Hold" || requestedStatus === "hold" ? "hold" : "open";
   const now = nowIso();
   const probability = stage!.probability;
   if (id) {
@@ -797,29 +797,37 @@ if (!allowedTypes.includes(type)) {
   if (type === "call" && disposition && !(CALL_DISPOSITIONS as readonly string[]).includes(disposition)) {
     fieldError(fields, "disposition", "Choose a call disposition.");
   }
-  const status = text(formData.get("status")) || "open";
+  const status = text(formData.get("status")) || "pending";
   if (!(ACTIVITY_STATUSES as readonly string[]).includes(status)) fieldError(fields, "status", "Choose a valid status.");
   if (status === "completed" && !text(formData.get("outcome")) && !disposition) fieldError(fields, "outcome", "Add an outcome for a completed activity.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
   const now = nowIso();
   const id = text(formData.get("id"));
-  const relatedType = text(formData.get("relatedType")) || null;
-  const relatedId = text(formData.get("relatedId")) || null;
+  const contactId = text(formData.get("contactId")) || null;
+  const accountId = text(formData.get("accountId")) || null;
+  const relatedType = contactId ? "contact" : accountId ? "account" : text(formData.get("relatedType")) || null;
+  const relatedId = contactId || accountId || text(formData.get("relatedId")) || null;
   const outcome = text(formData.get("outcome")) || disposition || null;
+  const priority = text(formData.get("priority")) === "Normal" ? "Medium" : text(formData.get("priority")) || "Medium";
+  const storedStatus = status === "open" ? "pending" : status;
   if (id) {
     const ok = changed(
       await run(
-        `update activities set type = ?, subject = ?, body = ?, status = ?, priority = ?, due_at = ?, owner_id = ?, outcome = ?, disposition = ?, updated_at = ?, version = version + 1
+        `update activities set type = ?, subject = ?, body = ?, status = ?, priority = ?, due_at = ?, owner_id = ?, outcome = ?, disposition = ?, account_id = ?, contact_id = ?, related_type = ?, related_id = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
        type,
         subject,
         text(formData.get("body")) || null,
-        status,
-        text(formData.get("priority")) || "Normal",
+        storedStatus,
+        priority,
         new Date(due).toISOString(),
         ownerId,
         outcome,
         disposition || null,
+        accountId,
+        contactId,
+        relatedType,
+        relatedId,
         now,
         id,
         user.tenantId,
@@ -831,29 +839,31 @@ if (!allowedTypes.includes(type)) {
   } else {
     const activityId = nid("act");
     await run(
-      `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, outcome, disposition, created_at, updated_at, version)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, account_id, contact_id, outcome, disposition, created_at, updated_at, version)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       activityId,
       user.tenantId,
      type,
       subject,
       text(formData.get("body")) || null,
-      status,
-      text(formData.get("priority")) || "Normal",
+      storedStatus,
+      priority,
       new Date(due).toISOString(),
       ownerId,
       relatedType,
       relatedId,
+      accountId,
+      contactId,
       outcome,
       disposition || null,
       now,
       now,
     );
     await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "activity", recordId: activityId, summary: `Created activity ${subject}.` });
-    if (type === "call" && (formData.get("createFollowUp") === "yes" || disposition === "Connected-Positive" || disposition === "No answer" || disposition === "Gatekeeper")) {
+    if (type === "call" && (formData.get("createFollowUp") === "yes" || disposition === "Connected-Positive" || disposition === "No answer" || disposition === "Gatekeeper" || disposition === "Call went to voice mail" || disposition === "Left voice mail")) {
       await run(
-        `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, created_at, updated_at, version)
-         values (?, ?, 'follow_up_call', ?, ?, 'open', 'High', ?, ?, ?, ?, ?, ?, 1)`,
+        `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, account_id, contact_id, created_at, updated_at, version)
+         values (?, ?, 'follow_up_call', ?, ?, 'pending', 'High', ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         nid("act"),
         user.tenantId,
         `Follow up: ${subject}`,
@@ -862,6 +872,8 @@ if (!allowedTypes.includes(type)) {
         ownerId,
         relatedType,
         relatedId,
+        accountId,
+        contactId,
         now,
         now,
       );

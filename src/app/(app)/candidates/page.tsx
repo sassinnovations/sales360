@@ -5,6 +5,7 @@ import { Notice, PageHeader } from "@/components/ui";
 import { saveCandidate } from "@/lib/actions/staffing";
 import { getCurrentUser } from "@/lib/auth";
 import { money } from "@/lib/format";
+import { WORK_AUTHORIZATIONS } from "@/lib/crm-options";
 import { canAccess, canSeeCandidateRates, canWrite } from "@/lib/permissions";
 import { listCandidates } from "@/lib/queries";
 import { q } from "@/lib/search";
@@ -38,7 +39,7 @@ export default async function CandidatesPage({ searchParams }: { searchParams: P
             { name: "location", label: "Location" },
             { name: "availability", label: "Availability" },
             ...(rates ? [{ name: "rateExpectation", label: "Rate expectation", type: "number" }] : []),
-            { name: "workAuth", label: "Work authorization" },
+            { name: "workAuth", label: "Visa / work authorization", type: "select", options: WORK_AUTHORIZATIONS.map((item) => ({ value: item, label: item })) },
             { name: "consent", label: "Consent", type: "select", defaultValue: "unknown", options: ["unknown", "granted", "declined"].map((item) => ({ value: item, label: item })) },
             { name: "summary", label: "Summary", type: "textarea", wide: true },
           ]}

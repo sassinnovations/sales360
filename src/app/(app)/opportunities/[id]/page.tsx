@@ -53,13 +53,10 @@ export default async function OpportunityDetail({
             { name: "accountId", label: "Account", type: "select", defaultValue: String(opp.accountId), options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
             { name: "customerType", label: "Customer Type", type: "select", required: true, defaultValue: String(opp.customerType ?? "new"), options: [ { value: "new", label: "New Customer" }, { value: "existing", label: "Existing Customer" },],},
             { name: "ownerId", label: "Owner", type: "select", defaultValue: String(opp.ownerId ?? ""), options: (await usersInTenant(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
-            { name: "stageId", label: "Stage", type: "select", defaultValue: String(opp.stageId), options: stages.map((stage) => ({ value: stage.id, label: stage.name })) },
-            { name: "amount", label: "Amount", type: "number", defaultValue: String(opp.amount) },
+            { name: "stageId", label: "Deal stage", type: "select", defaultValue: String(opp.stageId), options: stages.map((stage) => ({ value: stage.id, label: stage.name })) },
+            { name: "amount", label: "Deal value", type: "number", defaultValue: String(opp.amount) },
             { name: "currency", label: "Currency", type: "select", defaultValue: String(opp.currency), options: DEAL_CURRENCIES.map((item) => ({ value: item, label: item })) },
             { name: "engagementModel", label: "Engagement model", type: "select", defaultValue: String(opp.engagementModel ?? ""), options: ENGAGEMENT_MODELS.map((item) => ({ value: item, label: item })) },
-            ...(opp.status === "open" || opp.status === "hold"
-              ? [{ name: "status", label: "Status", type: "select" as const, defaultValue: String(opp.status), options: [{ value: "open", label: "In progress" }, { value: "hold", label: "Hold" }] }]
-              : []),
             { name: "closeDate", label: "Expected close", type: "date", defaultValue: String(opp.closeDate ?? "").slice(0, 10) },
             { name: "serviceLine", label: "Service line", type: "select", defaultValue: String(opp.serviceLine ?? ""), options: (await settingList(user.tenantId, "service_lines", [])).map((item) => ({ value: item, label: item })) },
             { name: "lostReason", label: "Lost reason", type: "select", defaultValue: String(opp.lostReason ?? ""), options: (await settingList(user.tenantId, "lost_reasons", [])).map((item) => ({ value: item, label: item })) },

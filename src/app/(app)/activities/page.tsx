@@ -5,10 +5,10 @@ import { Notice, PageHeader, Pill } from "@/components/ui";
 import { completeActivity, saveActivity } from "@/lib/actions/crm";
 import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
-import { ACTIVITY_STATUSES, CALL_DISPOSITIONS, TASK_TYPES } from "@/lib/crm-options";
+import { ACTIVITY_STATUSES, CALL_DISPOSITIONS, TASK_PRIORITIES, TASK_TYPES } from "@/lib/crm-options";
 import { formatWhen } from "@/lib/format";
 import { canAccess, canWrite } from "@/lib/permissions";
-import { getActivity, listActivities, usersForPicker } from "@/lib/queries";
+import { accountsFor, getActivity, listActivities, listContacts, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
 
 export const instant = false;
@@ -30,29 +30,42 @@ function activityHref(view: string, extra: Record<string, string | undefined>) {
   return `/activities?${params.toString()}`;
 }
 
+function priorityValue(value: unknown) {
+  const raw = String(value ?? "Medium");
+  return raw === "Normal" ? "Medium" : raw;
+}
+
 export default async function ActivitiesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
   if (!canAccess(user.role, "activities") && !canAccess(user.role, "tasks")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
   const view = q(sp.view) || "open";
-  const ownerId = q(sp.ownerId);
+  const ownerId = sp.ownerId === undefined && user.role === "sales_executive" ? user.id : q(sp.ownerId);
   const type = q(sp.type);
   const search = q(sp.q);
   const editId = q(sp.edit);
   const writable = canWrite(user.role, "activities") || canWrite(user.role, "tasks");
   const showNew = q(sp.new) === "1" && writable;
-  const [rows, editing, people] = await Promise.all([
+  const [rows, editing, people, accounts, contacts] = await Promise.all([
     listActivities(user, { view, q: search, ownerId, type }),
     editId && writable ? getActivity(user, editId) : Promise.resolve(undefined),
     usersForPicker(user.tenantId),
+    accountsFor(user),
+    listContacts(user, { limit: 200 }),
   ]);
   const ownerOptions = people.map((person) => ({ value: person.id, label: person.name }));
+  const accountOptions = accounts.map((account) => ({ value: account.id, label: account.name }));
+  const contactOptions = contacts.map((row) => {
+    const contact = row as { id: string; name: string };
+    return { value: contact.id, label: contact.name };
+  });
   const filters = { ownerId, type, q: search };
   const typeOptions = TASK_TYPES.map(([value, label]) => ({ value, label }));
-  const statusOptions = ACTIVITY_STATUSES.map((value) => ({
+  const statusOptions = ACTIVITY_STATUSES.filter((value) => value !== "open").map((value) => ({
     value,
     label: value === "in_progress" ? "In progress" : value[0].toUpperCase() + value.slice(1),
   }));
+  const priorityOptions = TASK_PRIORITIES.map((item) => ({ value: item, label: item }));
 
   return (
     <div className="stack">
@@ -88,16 +101,17 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
           action={saveActivity}
           submitLabel="Add activity"
           fields={[
-            { name: "type", label: "Type", type: "select", defaultValue: "call", required: true, options: typeOptions },
-            { name: "subject", label: "Subject", required: true },
-            { name: "dueAt", label: "Due", type: "datetime-local", required: true },
-            { name: "priority", label: "Priority", type: "select", defaultValue: "Normal", options: ["Low", "Normal", "High"].map((item) => ({ value: item, label: item })) },
+            { name: "type", label: "Task type", type: "select", defaultValue: "follow_up_call", required: true, options: typeOptions },
+            { name: "subject", label: "Task name", required: true },
+            { name: "contactId", label: "Associated contact", type: "select", options: contactOptions },
+            { name: "accountId", label: "Account", type: "select", options: accountOptions },
+            { name: "dueAt", label: "Due date", type: "datetime-local", required: true },
+            { name: "priority", label: "Priority", type: "select", defaultValue: "Medium", options: priorityOptions },
+            { name: "status", label: "Status", type: "select", defaultValue: "pending", options: statusOptions },
             { name: "disposition", label: "Call disposition", type: "select", options: CALL_DISPOSITIONS.map((item) => ({ value: item, label: item })) },
             { name: "createFollowUp", label: "Create a follow-up task", type: "checkbox" },
             { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: ownerOptions },
-            { name: "relatedType", label: "Related to", type: "select", options: ["lead", "account", "contact", "opportunity", "requirement", "candidate"].map((item) => ({ value: item, label: item })) },
-            { name: "relatedId", label: "Record id" },
-            { name: "body", label: "Notes", type: "textarea", wide: true },
+            { name: "body", label: "Description", type: "textarea", wide: true },
           ]}
         />
       ) : null}
@@ -113,24 +127,26 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
             submitLabel="Save activity"
             hidden={{ id: String(editing.id), version: String(editing.version ?? 1) }}
             fields={[
-              { name: "type", label: "Type", type: "select", defaultValue: String(editing.type ?? "call"), required: true, options: typeOptions },
-              { name: "subject", label: "Subject", defaultValue: String(editing.subject ?? ""), required: true },
-              { name: "dueAt", label: "Due", type: "datetime-local", defaultValue: toDateTimeLocal(editing.dueAt), required: true },
-              { name: "priority", label: "Priority", type: "select", defaultValue: String(editing.priority ?? "Normal"), options: ["Low", "Normal", "High"].map((item) => ({ value: item, label: item })) },
-              { name: "status", label: "Status", type: "select", defaultValue: String(editing.status ?? "open"), options: statusOptions },
+              { name: "type", label: "Task type", type: "select", defaultValue: String(editing.type ?? "call"), required: true, options: typeOptions },
+              { name: "subject", label: "Task name", defaultValue: String(editing.subject ?? ""), required: true },
+              { name: "contactId", label: "Associated contact", type: "select", defaultValue: String(editing.contactId ?? ""), options: contactOptions },
+              { name: "accountId", label: "Account", type: "select", defaultValue: String(editing.accountId ?? ""), options: accountOptions },
+              { name: "dueAt", label: "Due date", type: "datetime-local", defaultValue: toDateTimeLocal(editing.dueAt), required: true },
+              { name: "priority", label: "Priority", type: "select", defaultValue: priorityValue(editing.priority), options: priorityOptions },
+              { name: "status", label: "Status", type: "select", defaultValue: String(editing.status === "open" ? "pending" : editing.status ?? "pending"), options: statusOptions },
               { name: "disposition", label: "Call disposition", type: "select", defaultValue: String(editing.disposition ?? ""), options: CALL_DISPOSITIONS.map((item) => ({ value: item, label: item })) },
               { name: "ownerId", label: "Owner", type: "select", defaultValue: String(editing.ownerId ?? user.id), options: ownerOptions },
               { name: "outcome", label: "Outcome", defaultValue: String(editing.outcome ?? ""), wide: true },
-              { name: "body", label: "Notes", type: "textarea", defaultValue: String(editing.body ?? ""), wide: true },
+              { name: "body", label: "Description", type: "textarea", defaultValue: String(editing.body ?? ""), wide: true },
             ]}
           />
         </div>
       ) : null}
       <div className="table-wrap">
         <table>
-          <thead><tr>{["When", "Type", "Subject", "Disposition", "Priority", "Status", "Owner", "Actions"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+          <thead><tr>{["When", "Type", "Task name", "Contact", "Account", "Disposition", "Priority", "Status", "Owner", "Actions"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
-            {rows.length === 0 ? <tr><td colSpan={8}>Nothing in this view.</td></tr> : rows.map((row) => {
+            {rows.length === 0 ? <tr><td colSpan={10}>Nothing in this view.</td></tr> : rows.map((row) => {
               const item = row as Record<string, string | null>;
               const openish = item.status === "open" || item.status === "in_progress" || item.status === "pending";
               const overdue = openish && item.dueAt && item.dueAt < new Date().toISOString();
@@ -139,9 +155,11 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
                   <td>{formatWhen(item.dueAt, user.timezone)}</td>
                   <td>{item.type}</td>
                   <td>{item.subject}</td>
+                  <td>{item.contactName || "—"}</td>
+                  <td>{item.accountName || "—"}</td>
                   <td>{item.disposition || "—"}</td>
-                  <td>{item.priority}</td>
-                  <td><Pill value={overdue ? "Overdue" : String(item.status)} /></td>
+                  <td>{priorityValue(item.priority)}</td>
+                  <td><Pill value={overdue ? "Overdue" : String(item.status === "open" ? "pending" : item.status)} /></td>
                   <td>{item.ownerName}</td>
                   <td>
                     {writable ? (

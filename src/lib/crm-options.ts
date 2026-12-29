@@ -4,6 +4,8 @@ export const CALL_DISPOSITIONS = [
   "Gatekeeper",
   "Wrong number",
   "Not in service",
+  "Call went to voice mail",
+  "Left voice mail",
   "Connected-Positive",
   "Connected-Negative",
   "Connected-Neutral",
@@ -26,7 +28,20 @@ export const STAFFING_TYPES = ["C2C", "W2", "Contract", "Permanent"] as const;
 
 export const CONTACT_STAGES = ["New", "Working", "Qualified", "Nurture", "Customer"] as const;
 
-export const ACTIVITY_STATUSES = ["open", "in_progress", "pending", "completed"] as const;
+export const ACTIVITY_STATUSES = ["pending", "in_progress", "open", "completed"] as const;
+
+export const TASK_PRIORITIES = ["Low", "Medium", "High"] as const;
+
+export const WORK_AUTHORIZATIONS = [
+  "US Citizen",
+  "Green Card",
+  "H1B",
+  "L1",
+  "OPT",
+  "EAD",
+  "H4 EAD",
+  "GC EAD",
+] as const;
 
 export function websiteDomain(value: string) {
   const raw = value.trim().toLowerCase();

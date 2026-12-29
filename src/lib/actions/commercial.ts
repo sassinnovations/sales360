@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { one, run, transaction } from "@/db";
+import { all, one, run, transaction } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canApprove, canWrite } from "@/lib/permissions";
 import { audit, changed, nid, notify, nowIso } from "@/lib/records";
@@ -294,11 +294,49 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
   if (!name) fieldError(fields, "name", "Campaign name is required.");
   if (start && end && end < start) fieldError(fields, "endDate", "End date cannot precede the start date.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
+  const templateId = text(formData.get("templateId"));
+  const listId = text(formData.get("listId"));
+  const template = templateId
+    ? await one<{ id: string; subject: string; body: string }>(
+        `select id, subject, body from email_templates where id = ? and tenant_id = ?`,
+        templateId,
+        user.tenantId,
+      )
+    : undefined;
+  if (templateId && !template) return { error: "Choose an email template in this workspace." };
+  if (listId) {
+    const list = await one(`select id from crm_lists where id = ? and tenant_id = ?`, listId, user.tenantId);
+    if (!list) return { error: "Choose a contact list in this workspace." };
+  }
+  const contacts = new Set(formData.getAll("contactId").map((value) => text(value)).filter(Boolean));
+  if (listId) {
+    const members = await all<{ recordId: string }>(
+      `select m.record_id from crm_list_members m where m.list_id = ? and m.record_type = 'contact'`,
+      listId,
+    );
+    for (const member of members) contacts.add(member.recordId);
+  }
+  const file = formData.get("listFile");
+  if (file instanceof File && file.size) {
+    const { spreadsheetObjects } = await import("@/lib/spreadsheet");
+    try {
+      const parsed = await spreadsheetObjects(file);
+      const emailHeader = parsed.headers.find((header) => /email/i.test(header)) ?? parsed.headers[0];
+      for (const record of parsed.records) {
+        const email = String(record[emailHeader] ?? "").trim().toLowerCase();
+        if (!email) continue;
+        const match = await one<{ id: string }>(`select id from contacts where tenant_id = ? and lower(email) = ?`, user.tenantId, email);
+        if (match) contacts.add(match.id);
+      }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "The contact list file could not be read." };
+    }
+  }
   const id = nid("camp");
   const now = nowIso();
   await run(
-    `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, from_name, from_email, template_subject, template_body, scheduled_at, created_at, updated_at, version)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, ?, ?, ?, ?, ?, 1)`,
+    `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, from_name, from_email, template_subject, template_body, template_id, list_id, scheduled_at, created_at, updated_at, version)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     id,
     user.tenantId,
     name,
@@ -310,13 +348,14 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
     numberValue(formData.get("budget")),
     text(formData.get("fromName")) || user.name,
     text(formData.get("fromEmail")) || user.email,
-    text(formData.get("templateSubject")) || name,
-    text(formData.get("templateBody")) || text(formData.get("objective")) || null,
+    text(formData.get("templateSubject")) || template?.subject || name,
+    text(formData.get("templateBody")) || template?.body || text(formData.get("objective")) || null,
+    template?.id ?? null,
+    listId || null,
     text(formData.get("scheduledAt")) || null,
     now,
     now,
   );
-  const contacts = formData.getAll("contactId").map((value) => text(value)).filter(Boolean);
   for (const contactId of contacts) {
     const contact = await one<{ consent: string }>(
       `select consent from contacts where id = ? and tenant_id = ?`,
@@ -332,13 +371,39 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
       nid("cm"),
       id,
       contactId,
-      contact.consent === "opted_out" ? "Suppressed" : "Ready",
-      contact.consent === "opted_out" ? "Suppressed" : "New",
+      contact.consent === "opted_out" || contact.consent === "dnc" ? "Suppressed" : "Ready",
+      contact.consent === "opted_out" || contact.consent === "dnc" ? "Suppressed" : "New",
     );
   }
   await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "campaign", recordId: id, summary: `Created campaign ${name}.` });
   redirect(`/campaigns/${id}?notice=Campaign saved. Opted-out contacts are suppressed.`);
 }
+
+export async function saveEmailTemplate(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await getCurrentUser();
+  if (!canWrite(user.role, "campaigns")) return { error: "You do not have access to edit email templates." };
+  const name = text(formData.get("name"));
+  const subject = text(formData.get("subject"));
+  const body = text(formData.get("body"));
+  const fields: Record<string, string> = {};
+  if (!name) fieldError(fields, "name", "Template name is required.");
+  if (!subject) fieldError(fields, "subject", "Subject is required.");
+  if (!body) fieldError(fields, "body", "Email body is required.");
+  if (Object.keys(fields).length) return { fieldErrors: fields };
+  await run(
+    `insert into email_templates (id, tenant_id, name, subject, body, created_by, created_at) values (?, ?, ?, ?, ?, ?, ?)`,
+    nid("tpl"),
+    user.tenantId,
+    name,
+    subject,
+    body,
+    user.id,
+    nowIso(),
+  );
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "email_template", recordId: user.tenantId, summary: `Created email template ${name}.` });
+  redirect("/campaigns?notice=Email template saved");
+}
+
 export async function updateCampaignMemberStage(formData: FormData): Promise<void> {
   const user = await getCurrentUser();
 

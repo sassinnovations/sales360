@@ -12,7 +12,7 @@ export default async function AccountImportPage() {
   if (!canWrite(user.role, "accounts")) redirect("/accounts?notice=You do not have access to import accounts");
   return (
     <div className="stack">
-      <PageHeader eyebrow="Accounts" title="Import accounts" action={<Link className="btn-ghost" href="/accounts">Back</Link>} />
+      <PageHeader eyebrow="Accounts" title="Import accounts from CSV or Excel" action={<Link className="btn-ghost" href="/accounts">Back</Link>} />
       <CsvImportForm kind="accounts" />
     </div>
   );

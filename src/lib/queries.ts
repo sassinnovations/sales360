@@ -164,7 +164,7 @@ export async function dashboard(user: SessionUser, period: { id?: string; from?:
     : [];
   const meetings = await all<{ id: string; subject: string; dueAt: string }>(
     `select id, subject, due_at from activities
-     where tenant_id = ? and ${tasks.sql} and type = 'meeting' and status = 'open' and due_at >= ?
+     where tenant_id = ? and ${tasks.sql} and type = 'meeting' and status in ('open','pending','in_progress') and due_at >= ?
      order by due_at limit 4`,
     user.tenantId,
     ...tasks.params,
@@ -172,7 +172,7 @@ export async function dashboard(user: SessionUser, period: { id?: string; from?:
   );
   const dueToday = await all<{ id: string; subject: string; priority: string; relatedType: string | null; relatedId: string | null }>(
     `select id, subject, priority, related_type, related_id from activities
-     where tenant_id = ? and ${tasks.sql} and type = 'task' and status = 'open' and due_at <= ?
+     where tenant_id = ? and ${tasks.sql} and type = 'task' and status in ('open','pending','in_progress') and due_at <= ?
      order by due_at limit 6`,
     user.tenantId,
     ...tasks.params,
@@ -356,6 +356,8 @@ type ListOpts = {
   ownerId?: string;
   stage?: string;
   view?: string;
+  accountId?: string;
+  limit?: number;
 };
 
 function likeTerm(q?: string) {
@@ -546,12 +548,14 @@ export async function listContacts(user: SessionUser, opts: ListOpts) {
     where.push("c.stage = ?");
     params.push(opts.stage);
   }
+  const limit = Math.min(Math.max(opts.limit ?? 80, 1), 400);
   const rows = await all(
     `select c.*, a.name as account_name, u.name as owner_name from contacts c
      left join accounts a on a.id = c.account_id
      left join users u on u.id = c.owner_id
-     where ${where.join(" and ")} order by c.name limit 80`,
+     where ${where.join(" and ")} order by c.name limit ?`,
     ...params,
+    limit,
   );
   return rows;
 }
@@ -579,6 +583,14 @@ export async function listOpportunities(user: SessionUser, opts: ListOpts & { st
   if (opts.ownerId) {
     where.push("o.owner_id = ?");
     params.push(opts.ownerId);
+  }
+  if (opts.accountId) {
+    where.push("o.account_id = ?");
+    params.push(opts.accountId);
+  }
+  if (opts.stage) {
+    where.push("o.stage_id = ?");
+    params.push(opts.stage);
   }
   if (opts.q) {
     where.push("(o.name like ? or a.name like ?)");
@@ -643,7 +655,7 @@ export async function pipelineBoard(user: SessionUser) {
      from opportunities o
      left join accounts a on a.id = o.account_id
      left join users u on u.id = o.owner_id
-     where o.tenant_id = ? and o.status = 'open' and ${sales.sql}`,
+     where o.tenant_id = ? and o.status in ('open','hold') and ${sales.sql}`,
     user.tenantId,
     ...sales.params,
   );
@@ -686,7 +698,11 @@ export async function listActivities(user: SessionUser, opts: { view?: string; q
     params.push(likeTerm(opts.q));
   }
   return await all(
-    `select a.*, u.name as owner_name from activities a left join users u on u.id = a.owner_id
+    `select a.*, u.name as owner_name, c.name as contact_name, acc.name as account_name
+     from activities a
+     left join users u on u.id = a.owner_id
+     left join contacts c on c.id = a.contact_id
+     left join accounts acc on acc.id = a.account_id
      where ${where.join(" and ")} order by a.due_at limit 50`,
     ...params,
   );
@@ -695,7 +711,11 @@ export async function listActivities(user: SessionUser, opts: { view?: string; q
 export async function getActivity(user: SessionUser, id: string) {
   const scope = ownActivity(user, "a.owner_id");
   return await one<Record<string, unknown>>(
-    `select a.*, u.name as owner_name from activities a left join users u on u.id = a.owner_id
+    `select a.*, u.name as owner_name, c.name as contact_name, acc.name as account_name
+     from activities a
+     left join users u on u.id = a.owner_id
+     left join contacts c on c.id = a.contact_id
+     left join accounts acc on acc.id = a.account_id
      where a.id = ? and a.tenant_id = ? and ${scope.sql}`,
     id,
     user.tenantId,
@@ -914,16 +934,39 @@ export async function getCase(user: SessionUser, id: string) {
 
 export async function listCampaigns(user: SessionUser) {
   return await all(
-    `select c.*, u.name as owner_name,
+    `select c.*, u.name as owner_name, l.name as list_name,
         (select count(*) from campaign_members m where m.campaign_id = c.id) as recipient_count
-     from campaigns c left join users u on u.id = c.owner_id
+     from campaigns c
+     left join users u on u.id = c.owner_id
+     left join crm_lists l on l.id = c.list_id
      where c.tenant_id = ? order by c.created_at desc`,
     user.tenantId,
   );
 }
 
 export async function listCrmLists(tenantId: string) {
-  return await all<{ id: string; name: string }>(`select id, name from crm_lists where tenant_id = ? order by name`, tenantId);
+  return await all<{ id: string; name: string; members: number }>(
+    `select l.id, l.name, (select count(*) from crm_list_members m where m.list_id = l.id) as members
+     from crm_lists l where l.tenant_id = ? order by l.name`,
+    tenantId,
+  );
+}
+
+export async function listContactIdsForList(tenantId: string, listId: string) {
+  return await all<{ recordId: string }>(
+    `select m.record_id from crm_list_members m
+     join crm_lists l on l.id = m.list_id
+     where l.tenant_id = ? and m.list_id = ? and m.record_type = 'contact'`,
+    tenantId,
+    listId,
+  );
+}
+
+export async function listEmailTemplates(tenantId: string) {
+  return await all<{ id: string; name: string; subject: string; body: string }>(
+    `select id, name, subject, body from email_templates where tenant_id = ? order by name`,
+    tenantId,
+  );
 }
 
 export async function listWebsiteEnquiries(tenantId: string) {
@@ -1241,6 +1284,30 @@ export async function reports(user: SessionUser) {
     team,
     forecast,
     campaigns: campaignRows,
+    openActivities: await all<{ id: string; subject: string; type: string; status: string; dueAt: string | null; ownerName: string | null }>(
+      `select a.id, a.subject, a.type, a.status, a.due_at, u.name as owner_name
+       from activities a left join users u on u.id = a.owner_id
+       where a.tenant_id = ? and ${ownActivity(user, "a.owner_id").sql} and a.status in ('open','in_progress','pending')
+       order by a.due_at limit 40`,
+      user.tenantId,
+      ...ownActivity(user, "a.owner_id").params,
+    ),
+    closedActivities: await all<{ id: string; subject: string; type: string; status: string; dueAt: string | null; ownerName: string | null }>(
+      `select a.id, a.subject, a.type, a.status, a.due_at, u.name as owner_name
+       from activities a left join users u on u.id = a.owner_id
+       where a.tenant_id = ? and ${ownActivity(user, "a.owner_id").sql} and a.status = 'completed'
+       order by a.updated_at desc limit 40`,
+      user.tenantId,
+      ...ownActivity(user, "a.owner_id").params,
+    ),
+    pipelineStages: await all<{ name: string; count: number; amount: number; currency: string }>(
+      `select s.name, o.currency, count(*) as count, coalesce(sum(o.amount), 0) as amount
+       from opportunities o join stages s on s.id = o.stage_id
+       where o.tenant_id = ? and ${sales.sql.split("owner_id").join("o.owner_id")}
+       group by s.name, s.sort_order, o.currency order by s.sort_order, o.currency`,
+      user.tenantId,
+      ...sales.params,
+    ),
     definitions: [
       ["Lead conversion rate", "Converted leads divided by leads that are not archived."],
       ["Opportunity win rate", "Closed-won opportunities divided by all closed opportunities."],
