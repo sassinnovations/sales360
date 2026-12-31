@@ -20,9 +20,9 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const writable = canWrite(user.role, "contacts");
   const owners = await usersForPicker(user.tenantId);
   const sources = await settingList(user.tenantId, "lead_sources", []);
-  const campaigns = writable && canAccess(user.role, "campaigns")
-    ? (await listCampaigns(user)).map((row) => ({ id: String((row as { id: string }).id), name: String((row as { name: string }).name) }))
-    : [];
+  const campaigns = writable && canWrite(user.role, "campaigns")
+    ? (await listCampaigns(user)).map((row) => ({ id: String(row.id), name: String(row.name) }))
+    : undefined;
   return (
     <div className="stack">
       <PageHeader

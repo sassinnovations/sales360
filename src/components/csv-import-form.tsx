@@ -31,6 +31,7 @@ const FIELDS: Record<"accounts" | "contacts", { key: string; label: string }[]> 
     { key: "industry", label: "Industry" },
     { key: "country", label: "Country" },
     { key: "ownerEmail", label: "Assigned owner email" },
+    { key: "consent", label: "Consent (Yes / No / DNC)" },
   ],
 };
 

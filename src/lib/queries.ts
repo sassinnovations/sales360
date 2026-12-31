@@ -1,5 +1,7 @@
 import { all, one } from "@/db";
 import { normalizeLeadStatus, tenantLookupSql } from "./access-policy";
+import { campaignCounts, campaignMembers } from "./campaign-members";
+import { campaignStatus } from "./campaigns";
 import { canAccess, canSeeCandidateRates, canSeeMargin } from "./permissions";
 import { audit } from "./records";
 import type { SessionUser } from "./types";
@@ -933,15 +935,21 @@ export async function getCase(user: SessionUser, id: string) {
 }
 
 export async function listCampaigns(user: SessionUser) {
-  return await all(
-    `select c.*, u.name as owner_name, l.name as list_name,
-        (select count(*) from campaign_members m where m.campaign_id = c.id) as recipient_count
-     from campaigns c
-     left join users u on u.id = c.owner_id
-     left join crm_lists l on l.id = c.list_id
-     where c.tenant_id = ? order by c.created_at desc`,
-    user.tenantId,
-  );
+  const [rows, counts] = await Promise.all([
+    all(
+      `select c.*, u.name as owner_name, l.name as list_name
+       from campaigns c
+       left join users u on u.id = c.owner_id
+       left join crm_lists l on l.id = c.list_id
+       where c.tenant_id = ? order by c.created_at desc`,
+      user.tenantId,
+    ),
+    campaignCounts(user.tenantId),
+  ]);
+  return rows.map((row): Record<string, unknown> => {
+    const count = counts.get(String(row.id)) ?? { recipients: 0, ready: 0 };
+    return { ...row, status: campaignStatus(String(row.status), count.ready), recipientCount: count.recipients, readyCount: count.ready };
+  });
 }
 
 export async function listCrmLists(tenantId: string) {
@@ -995,14 +1003,9 @@ export async function getProfile(userId: string) {
 export async function campaignDetail(user: SessionUser, id: string) {
   const campaign = await one<Record<string, unknown>>(`select * from campaigns where id = ? and tenant_id = ?`, id, user.tenantId);
   if (!campaign) return null;
-  const members = await all(
-    `select m.id, m.status, m.stage, c.name, c.email, c.consent
-     from campaign_members m
-     join contacts c on c.id = m.contact_id
-     where m.campaign_id = ?`,
-    id,
-  );
-  return { campaign, members };
+  const members = await campaignMembers(user.tenantId, id);
+  const ready = members.filter((member) => member.status === "Ready").length;
+  return { campaign: { ...campaign, status: campaignStatus(String(campaign.status), ready) } as Record<string, unknown>, members };
 }
 
 export async function listNotifications(user: SessionUser) {
@@ -1192,12 +1195,15 @@ export async function reports(user: SessionUser) {
     ...sales.params,
   );
   const campaignRows = canAccess(user.role, "campaigns")
-    ? await all<{ name: string; status: string; recipients: number; sent: number; startDate: string | null; endDate: string | null }>(
-        `select c.name, c.status, c.sent_count as sent, c.start_date, c.end_date,
-            (select count(*) from campaign_members m where m.campaign_id = c.id) as recipients
-         from campaigns c where c.tenant_id = ? order by c.created_at desc`,
-        user.tenantId,
-      )
+    ? (await listCampaigns(user)).map((row) => ({
+        id: String(row.id),
+        name: String(row.name),
+        status: String(row.status),
+        recipients: Number(row.recipientCount ?? 0),
+        sent: Number(row.sentCount ?? 0),
+        startDate: (row.startDate as string | null) ?? null,
+        endDate: (row.endDate as string | null) ?? null,
+      }))
     : [];
   const cycle = await one<{ days: number }>(
     `select coalesce(avg(extract(epoch from (closed_at::timestamptz - created_at::timestamptz)) / 86400.0), 0) as days

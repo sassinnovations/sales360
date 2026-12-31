@@ -384,6 +384,11 @@ tbody tr:hover { background: #fbfaff; }
 .login-card { width: min(380px, 100%); display: grid; gap: 16px; }
 .login-card h2 { font-size: 30px; }
 .login-form .field input { background: #fbfbfe; border-radius: 12px; }
+.password-field { position: relative; }
+.password-field input { padding-right: 44px; }
+.password-field input::-ms-reveal { display: none; }
+.password-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
+.password-toggle:hover { color: var(--ink); background: #eef1f7; }
 .login-form .btn-primary { width: 100%; justify-content: center; border-radius: 12px; padding: 12px 14px; }
 .login-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
 .remember { display: inline-flex; align-items: center; gap: 8px; color: #5c6578; }

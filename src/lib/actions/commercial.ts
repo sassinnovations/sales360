@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { all, one, run, transaction } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canApprove, canWrite } from "@/lib/permissions";
+import { campaignMembers } from "@/lib/campaign-members";
+import { DATE_ORDER_ERROR, MANUAL_SUPPRESSION, NO_RECIPIENTS_ERROR, ineligibleReason, isIsoDate } from "@/lib/campaigns";
+import { canApprove, canManageTenant, canWrite } from "@/lib/permissions";
 import { audit, changed, nid, notify, nowIso } from "@/lib/records";
 import type { ActionState } from "@/lib/types";
 import { fieldError, numberValue, text } from "@/lib/validate";
@@ -292,8 +294,11 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
   const end = text(formData.get("endDate"));
   const fields: Record<string, string> = {};
   if (!name) fieldError(fields, "name", "Campaign name is required.");
-  if (start && end && end < start) fieldError(fields, "endDate", "End date cannot precede the start date.");
+  if (start && !isIsoDate(start)) fieldError(fields, "startDate", "Enter a valid start date.");
+  if (end && !isIsoDate(end)) fieldError(fields, "endDate", "Enter a valid end date.");
+  else if (start && end && end.slice(0, 10) < start.slice(0, 10)) fieldError(fields, "endDate", DATE_ORDER_ERROR);
   if (Object.keys(fields).length) return { fieldErrors: fields };
+  const draft = text(formData.get("intent")) === "draft";
   const templateId = text(formData.get("templateId"));
   const listId = text(formData.get("listId"));
   const template = templateId
@@ -316,6 +321,7 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
     );
     for (const member of members) contacts.add(member.recordId);
   }
+  let unmatched = 0;
   const file = formData.get("listFile");
   if (file instanceof File && file.size) {
     const { spreadsheetObjects } = await import("@/lib/spreadsheet");
@@ -327,56 +333,98 @@ export async function saveCampaign(_prev: ActionState, formData: FormData): Prom
         if (!email) continue;
         const match = await one<{ id: string }>(`select id from contacts where tenant_id = ? and lower(email) = ?`, user.tenantId, email);
         if (match) contacts.add(match.id);
+        else unmatched += 1;
       }
     } catch (error) {
       return { error: error instanceof Error ? error.message : "The contact list file could not be read." };
     }
   }
-  const id = nid("camp");
-  const now = nowIso();
-  await run(
-    `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, from_name, from_email, template_subject, template_body, template_id, list_id, scheduled_at, created_at, updated_at, version)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    id,
-    user.tenantId,
-    name,
-    text(formData.get("objective")) || null,
-    text(formData.get("type")) || "Email",
-    user.id,
-    start || null,
-    end || null,
-    numberValue(formData.get("budget")),
-    text(formData.get("fromName")) || user.name,
-    text(formData.get("fromEmail")) || user.email,
-    text(formData.get("templateSubject")) || template?.subject || name,
-    text(formData.get("templateBody")) || template?.body || text(formData.get("objective")) || null,
-    template?.id ?? null,
-    listId || null,
-    text(formData.get("scheduledAt")) || null,
-    now,
-    now,
-  );
+  const recipients: { id: string; status: string }[] = [];
   for (const contactId of contacts) {
-    const contact = await one<{ consent: string }>(
-      `select consent from contacts where id = ? and tenant_id = ?`,
+    const contact = await one<{ id: string; email: string | null; consent: string }>(
+      `select id, email, consent from contacts where id = ? and tenant_id = ?`,
       contactId,
       user.tenantId,
     );
-    if (!contact) continue;
-
-    await run(
-      `insert into campaign_members
-       (id, campaign_id, contact_id, status, stage)
-       values (?, ?, ?, ?, ?)`,
-      nid("cm"),
-      id,
-      contactId,
-      contact.consent === "opted_out" || contact.consent === "dnc" ? "Suppressed" : "Ready",
-      contact.consent === "opted_out" || contact.consent === "dnc" ? "Suppressed" : "New",
-    );
+    if (contact) recipients.push({ id: contact.id, status: ineligibleReason(contact) ? "Suppressed" : "Ready" });
   }
-  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "campaign", recordId: id, summary: `Created campaign ${name}.` });
-  redirect(`/campaigns/${id}?notice=Campaign saved. Opted-out contacts are suppressed.`);
+  const ready = recipients.filter((item) => item.status === "Ready").length;
+  const skippedNote = unmatched ? ` ${unmatched} uploaded email(s) did not match an existing contact.` : "";
+  if (!draft && !ready) return { fieldErrors: { recipients: `${NO_RECIPIENTS_ERROR}${skippedNote}` } };
+
+  const id = nid("camp");
+  const now = nowIso();
+  await transaction(async () => {
+    await run(
+      `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, from_name, from_email, template_subject, template_body, template_id, list_id, scheduled_at, created_at, updated_at, version)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'First touch', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      id,
+      user.tenantId,
+      name,
+      text(formData.get("objective")) || null,
+      text(formData.get("type")) || "Email",
+      user.id,
+      start || null,
+      end || null,
+      numberValue(formData.get("budget")),
+      draft ? "Draft" : "Active",
+      text(formData.get("fromName")) || user.name,
+      text(formData.get("fromEmail")) || user.email,
+      text(formData.get("templateSubject")) || template?.subject || name,
+      text(formData.get("templateBody")) || template?.body || text(formData.get("objective")) || null,
+      template?.id ?? null,
+      listId || null,
+      text(formData.get("scheduledAt")) || null,
+      now,
+      now,
+    );
+    for (const recipient of recipients) {
+      await run(
+        `insert into campaign_members (id, campaign_id, contact_id, status, stage) values (?, ?, ?, ?, 'New')`,
+        nid("cm"),
+        id,
+        recipient.id,
+        recipient.status,
+      );
+    }
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "campaign", recordId: id, summary: `Created ${draft ? "draft " : ""}campaign ${name}.` });
+  });
+  revalidatePath("/campaigns");
+  const suppressed = recipients.length - ready;
+  const notice = `${draft ? "Draft saved." : "Campaign saved."}${suppressed ? ` ${suppressed} ineligible recipient(s) suppressed.` : ""}${skippedNote}`;
+  redirect(`/campaigns/${id}?notice=${encodeURIComponent(notice)}`);
+}
+
+export async function activateCampaign(formData: FormData): Promise<void> {
+  const user = await getCurrentUser();
+  if (!canWrite(user.role, "campaigns")) redirect("/campaigns");
+  const id = text(formData.get("id"));
+  const campaign = await one<{ name: string; status: string }>(`select name, status from campaigns where id = ? and tenant_id = ?`, id, user.tenantId);
+  if (!campaign) redirect("/campaigns?notice=Campaign not found");
+  const back = (notice: string) => redirect(`/campaigns/${id}?notice=${encodeURIComponent(notice)}`);
+  if (campaign.status === "Sent") back("This campaign has already been sent.");
+  const members = await campaignMembers(user.tenantId, id);
+  if (!members.some((member) => member.status === "Ready")) back(NO_RECIPIENTS_ERROR);
+  await run(`update campaigns set status = 'Active', updated_at = ? where id = ? and tenant_id = ?`, nowIso(), id, user.tenantId);
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "activate", recordType: "campaign", recordId: id, summary: `Activated campaign ${campaign.name}.` });
+  revalidatePath("/campaigns");
+  revalidatePath(`/campaigns/${id}`);
+  back("Campaign activated.");
+}
+
+export async function deleteCampaign(formData: FormData): Promise<void> {
+  const user = await getCurrentUser();
+  if (!canManageTenant(user.role)) redirect(`/campaigns?notice=${encodeURIComponent("Only admins can delete campaigns.")}`);
+  const id = text(formData.get("id"));
+  const campaign = await one<{ name: string }>(`select name from campaigns where id = ? and tenant_id = ?`, id, user.tenantId);
+  if (!campaign) redirect("/campaigns?notice=Campaign not found");
+  await transaction(async () => {
+    await run(`delete from campaign_members where campaign_id = ?`, id);
+    await run(`delete from campaigns where id = ? and tenant_id = ?`, id, user.tenantId);
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "delete", recordType: "campaign", recordId: id, summary: `Deleted campaign ${campaign.name}.` });
+  });
+  revalidatePath("/campaigns");
+  redirect(`/campaigns?notice=${encodeURIComponent(`Deleted campaign ${campaign.name}.`)}`);
 }
 
 export async function saveEmailTemplate(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -418,36 +466,26 @@ export async function updateCampaignMemberStage(formData: FormData): Promise<voi
     return;
   }
 
-  const member = await one<{ id: string; campaignId: string }>(
-    `select id, campaign_id as campaignId
-     from campaign_members
-     where id = ?`,
+  const member = await one<{ campaignId: string; email: string | null; consent: string }>(
+    `select m.campaign_id, c.email, c.consent
+     from campaign_members m
+     join campaigns k on k.id = m.campaign_id
+     join contacts c on c.id = m.contact_id and c.tenant_id = k.tenant_id
+     where m.id = ? and k.tenant_id = ?`,
     memberId,
-  );
-
-  if (!member) {
-    return;
-  }
-
-  const campaign = await one<{ id: string }>(
-    `select id
-     from campaigns
-     where id = ? and tenant_id = ?`,
-    member.campaignId,
     user.tenantId,
   );
+  if (!member) return;
 
-  if (!campaign) {
-    return;
-  }
-
+  const manual = stage === "Suppressed";
   await run(
-    `update campaign_members
-     set stage = ?
-     where id = ?`,
-    stage,
+    `update campaign_members set stage = ?, status = ? where id = ?`,
+    manual ? MANUAL_SUPPRESSION : "New",
+    manual || ineligibleReason(member) ? "Suppressed" : "Ready",
     memberId,
   );
+  revalidatePath("/campaigns");
+  revalidatePath(`/campaigns/${member.campaignId}`);
 
   await audit({
     tenantId: user.tenantId,

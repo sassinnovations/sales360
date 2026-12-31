@@ -148,7 +148,7 @@ export default async function ReportsPage({
             <thead><tr>{["Campaign", "Status", "Recipients", "Sent", "Start", "End"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
             <tbody>
               {data.campaigns.length === 0 ? <tr><td colSpan={6}>No campaigns yet.</td></tr> : data.campaigns.map((row) => (
-                <tr key={row.name}>
+                <tr key={row.id}>
                   <td>{row.name}</td>
                   <td>{row.status}</td>
                   <td>{row.recipients}</td>
