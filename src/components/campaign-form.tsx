@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useState, useTransition } from "react";
 import { saveCampaign } from "@/lib/actions/commercial";
+import { CONSENT_OPTIONS, DATE_ORDER_ERROR, NO_RECIPIENTS_ERROR, consentLabel, ineligibleReason } from "@/lib/campaigns";
 import { CONTACT_STAGES } from "@/lib/crm-options";
 
 type ContactOption = {
@@ -30,14 +31,18 @@ export function CampaignForm({
   fromEmail: string;
 }) {
   const [state, action, pending] = useActionState(saveCampaign, null);
+  const [, startTransition] = useTransition();
+  const [localErrors, setLocalErrors] = useState<Record<string, string> | null>(null);
   const [templateId, setTemplateId] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [ownerId, setOwnerId] = useState("");
   const [stage, setStage] = useState("");
   const [consent, setConsent] = useState("");
   const [q, setQ] = useState("");
-  const template = templates.find((item) => item.id === templateId);
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return contacts.filter((contact) => {
@@ -49,14 +54,56 @@ export function CampaignForm({
     });
   }, [contacts, ownerId, stage, consent, q]);
 
+  const eligibleVisible = visible.filter((contact) => !ineligibleReason(contact));
+  const allVisibleSelected = eligibleVisible.length > 0 && eligibleVisible.every((contact) => selected.has(contact.id));
+  const chosen = contacts.filter((contact) => selected.has(contact.id) && !ineligibleReason(contact)).map((contact) => contact.id);
+  const badDates = Boolean(startDate && endDate && endDate < startDate);
+  const errors = localErrors ?? state?.fieldErrors ?? {};
+  const formError = localErrors ? undefined : state?.error;
+  const dateError = badDates ? DATE_ORDER_ERROR : errors.endDate;
+  const summary = formError ?? Object.values(errors)[0];
+
+  function toggle(ids: string[], on: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+    if (errors.recipients) setLocalErrors({});
+  }
+
   return (
-    <form action={action} className="card stack">
-      {state?.error ? <p className="warn">{state.error}</p> : null}
-      {state?.fieldErrors?.name ? <p className="err">{state.fieldErrors.name}</p> : null}
+    <form
+      className="card stack"
+      noValidate
+      onSubmit={(event) => {
+        // Dispatching manually keeps the entered values when validation fails.
+        event.preventDefault();
+        if (pending) return;
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        const data = new FormData(event.currentTarget, submitter);
+        const next: Record<string, string> = {};
+        if (!String(data.get("name") ?? "").trim()) next.name = "Campaign name is required.";
+        if (badDates) next.endDate = DATE_ORDER_ERROR;
+        const file = data.get("listFile");
+        const hasSource = chosen.length > 0 || Boolean(data.get("listId")) || (file instanceof File && file.size > 0);
+        if (data.get("intent") !== "draft" && !hasSource) next.recipients = `${NO_RECIPIENTS_ERROR} You can also save it as a draft.`;
+        if (Object.keys(next).length) {
+          setLocalErrors(next);
+          return;
+        }
+        setLocalErrors(null);
+        startTransition(() => action(data));
+      }}
+    >
       <div className="form-grid">
         <label className="field">
           <span>Campaign / Email name *</span>
-          <input name="name" required />
+          <input name="name" required aria-invalid={Boolean(errors.name)} />
+          {errors.name ? <p className="err">{errors.name}</p> : null}
         </label>
         <label className="field wide">
           <span>Objective</span>
@@ -78,9 +125,9 @@ export function CampaignForm({
             onChange={(event) => {
               const next = event.target.value;
               setTemplateId(next);
-              const chosen = templates.find((item) => item.id === next);
-              setSubject(chosen?.subject ?? "");
-              setBody(chosen?.body ?? "");
+              const template = templates.find((item) => item.id === next);
+              setSubject(template?.subject ?? "");
+              setBody(template?.body ?? "");
             }}
           >
             <option value="">Write a new email</option>
@@ -100,19 +147,21 @@ export function CampaignForm({
         </label>
         <label className="field">
           <span>Email subject</span>
-          <input name="templateSubject" value={subject || template?.subject || ""} onChange={(event) => setSubject(event.target.value)} />
+          <input name="templateSubject" value={subject} onChange={(event) => setSubject(event.target.value)} />
         </label>
         <label className="field wide">
           <span>Email body. Use {"{{name}}"} for the contact name.</span>
-          <textarea name="templateBody" value={body || template?.body || ""} onChange={(event) => setBody(event.target.value)} />
+          <textarea name="templateBody" value={body} onChange={(event) => setBody(event.target.value)} />
         </label>
         <label className="field">
           <span>Campaign start date</span>
-          <input name="startDate" type="date" />
+          <input name="startDate" type="date" value={startDate} onChange={(event) => { setStartDate(event.target.value); if (errors.endDate) setLocalErrors({}); }} />
+          {errors.startDate ? <p className="err">{errors.startDate}</p> : null}
         </label>
         <label className="field">
           <span>Campaign end date</span>
-          <input name="endDate" type="date" />
+          <input name="endDate" type="date" value={endDate} aria-invalid={Boolean(dateError)} onChange={(event) => { setEndDate(event.target.value); if (errors.endDate) setLocalErrors({}); }} />
+          {dateError ? <p className="err" role="alert">{dateError}</p> : null}
         </label>
         <label className="field">
           <span>Schedule send</span>
@@ -124,8 +173,18 @@ export function CampaignForm({
         </label>
       </div>
       <input type="hidden" name="type" value="Email" />
+      {chosen.map((id) => <input key={id} type="hidden" name="contactId" value={id} />)}
+      <p className="muted" style={{ margin: 0 }}>
+        Only contacts with a valid email address and opted-in consent can receive campaigns. Others in a list or upload are suppressed.
+      </p>
       <div className="toolbar">
-        <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Filter contacts" aria-label="Filter contacts" />
+        <input
+          value={q}
+          onChange={(event) => setQ(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+          placeholder="Filter contacts"
+          aria-label="Filter contacts"
+        />
         <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)} aria-label="Owner">
           <option value="">All owners</option>
           {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
@@ -136,30 +195,57 @@ export function CampaignForm({
         </select>
         <select value={consent} onChange={(event) => setConsent(event.target.value)} aria-label="Consent">
           <option value="">All consent</option>
-          <option value="opted_in">Opted in</option>
-          <option value="unknown">Unknown</option>
-          <option value="opted_out">Opted out</option>
-          <option value="dnc">DNC</option>
+          {CONSENT_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
       </div>
       <div className="table-wrap">
         <table>
-          <thead><tr><th></th><th>Contact</th><th>Email</th><th>Stage</th><th>Owner</th><th>Consent</th></tr></thead>
+          <thead>
+            <tr>
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label="Select all eligible contacts shown"
+                  checked={allVisibleSelected}
+                  disabled={!eligibleVisible.length}
+                  onChange={(event) => toggle(eligibleVisible.map((contact) => contact.id), event.target.checked)}
+                />
+              </th>
+              <th>Contact</th><th>Email</th><th>Stage</th><th>Owner</th><th>Consent</th><th>Eligibility</th>
+            </tr>
+          </thead>
           <tbody>
-            {visible.length === 0 ? <tr><td colSpan={6}>No contacts match these filters.</td></tr> : visible.map((contact) => (
-              <tr key={contact.id}>
-                <td><input type="checkbox" name="contactId" value={contact.id} aria-label={`Include ${contact.name}`} /></td>
-                <td>{contact.name}</td>
-                <td>{contact.email || "—"}</td>
-                <td>{contact.stage || "—"}</td>
-                <td>{contact.ownerName || "—"}</td>
-                <td>{contact.consent}</td>
-              </tr>
-            ))}
+            {visible.length === 0 ? <tr><td colSpan={7}>No contacts match these filters.</td></tr> : visible.map((contact) => {
+              const reason = ineligibleReason(contact);
+              return (
+                <tr key={contact.id}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={!reason && selected.has(contact.id)}
+                      disabled={Boolean(reason)}
+                      onChange={(event) => toggle([contact.id], event.target.checked)}
+                      aria-label={`Include ${contact.name}`}
+                    />
+                  </td>
+                  <td>{contact.name}</td>
+                  <td>{contact.email || "—"}</td>
+                  <td>{contact.stage || "—"}</td>
+                  <td>{contact.ownerName || "—"}</td>
+                  <td>{consentLabel(contact.consent)}</td>
+                  <td className={reason ? "muted" : undefined}>{reason ?? "Eligible"}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Create campaign"}</button>
+      {summary && !pending ? <p className="warn" role="alert" style={{ margin: 0 }}>{summary}</p> : null}
+      <div className="page-actions">
+        <button className="btn-primary" type="submit" name="intent" value="activate" disabled={pending}>{pending ? "Saving…" : "Create campaign"}</button>
+        <button className="btn-ghost" type="submit" name="intent" value="draft" disabled={pending}>Save as draft</button>
+        <span className="muted">{chosen.length} contact{chosen.length === 1 ? "" : "s"} selected</span>
+      </div>
     </form>
   );
 }

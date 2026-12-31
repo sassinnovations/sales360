@@ -1,9 +1,11 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Notice, PageHeader, Pill } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccess, canWrite } from "@/lib/permissions";
+import { consentLabel } from "@/lib/campaigns";
+import { canAccess, canManageTenant, canWrite } from "@/lib/permissions";
 import { campaignDetail } from "@/lib/queries";
-import { updateCampaignMemberStage } from "@/lib/actions/commercial";
+import { activateCampaign, deleteCampaign, updateCampaignMemberStage } from "@/lib/actions/commercial";
 import { sendCampaign } from "@/lib/actions/ops";
 import { ConfirmForm } from "@/components/confirm-form";
 import { q } from "@/lib/search";
@@ -29,93 +31,105 @@ export default async function CampaignDetail({
 
   if (!data) notFound();
 
-  const ready = data.members.filter(
-    (row) => (row as { status: string }).status === "Ready",
-  ).length;
+  const { campaign, members } = data;
+  const ready = members.filter((member) => member.status === "Ready").length;
+  const suppressed = members.length - ready;
+  const writable = canWrite(user.role, "campaigns");
+  const draft = campaign.status === "Draft";
 
   return (
     <div className="stack">
       <PageHeader
         eyebrow="Campaign"
-        title={String(data.campaign.name)}
+        title={String(campaign.name)}
         action={
-          canWrite(user.role, "campaigns") ? (
-            <ConfirmForm action={sendCampaign} title="Send this campaign?" message="Ready contacts with consent will receive the campaign email. Opted-out and DNC contacts stay suppressed." confirmLabel="Send">
-              <input type="hidden" name="id" value={id} />
-              <button className="btn-primary" type="submit">Send campaign</button>
-            </ConfirmForm>
-          ) : null
+          <div className="page-actions">
+            {canManageTenant(user.role) ? (
+              <ConfirmForm action={deleteCampaign} title="Delete this campaign?" message={`“${String(campaign.name)}” and its recipient list will be permanently deleted. Contacts are kept.`} confirmLabel="Delete">
+                <input type="hidden" name="id" value={id} />
+                <button className="btn-danger" type="submit">Delete campaign</button>
+              </ConfirmForm>
+            ) : null}
+            {writable && draft ? (
+              <form action={activateCampaign}>
+                <input type="hidden" name="id" value={id} />
+                <button className="btn-primary" type="submit">Activate campaign</button>
+              </form>
+            ) : null}
+            {writable && !draft && ready > 0 ? (
+              <ConfirmForm action={sendCampaign} title="Send this campaign?" message={`${ready} opted-in recipient(s) will receive the campaign email. Suppressed recipients are skipped.`} confirmLabel="Send">
+                <input type="hidden" name="id" value={id} />
+                <button className="btn-primary" type="submit">Send campaign</button>
+              </ConfirmForm>
+            ) : null}
+          </div>
         }
       />
       <Notice text={notice} />
+      {draft && !ready ? (
+        <p className="warn" style={{ margin: 0 }}>
+          This draft needs at least one recipient with a valid email address and opted-in consent before it can be activated.{" "}
+          {writable ? <Link href="/contacts" className="text-link">Add recipients from Contacts</Link> : null}
+        </p>
+      ) : null}
 
       <article className="card stack">
-        <p>{String(data.campaign.objective ?? "")}</p>
-        <p>From {String(data.campaign.fromName ?? user.name)} · {String(data.campaign.fromEmail ?? user.email)}</p>
-        <p>Subject: {String(data.campaign.templateSubject ?? data.campaign.name)}</p>
-        {data.campaign.scheduledAt ? <p>Scheduled {String(data.campaign.scheduledAt)}</p> : null}
-        <p>Sent {Number(data.campaign.sentCount ?? 0)} · status {String(data.campaign.status)}</p>
-        <p>Start {String(data.campaign.startDate ?? "—").slice(0, 10)} · End {String(data.campaign.endDate ?? "—").slice(0, 10)} · Recipients {data.members.length}</p>
-        <p>Analytics: {Number(data.campaign.sentCount ?? 0)} sent of {data.members.length} recipients · {ready} ready · {data.members.filter((row) => (row as { status: string }).status === "Suppressed").length} suppressed</p>
+        {campaign.objective ? <p>{String(campaign.objective)}</p> : null}
+        <p>From {String(campaign.fromName ?? user.name)} · {String(campaign.fromEmail ?? user.email)}</p>
+        <p>Subject: {String(campaign.templateSubject ?? campaign.name)}</p>
+        {campaign.scheduledAt ? <p>Scheduled {String(campaign.scheduledAt)}</p> : null}
+        <p>Sent {Number(campaign.sentCount ?? 0)} · status {String(campaign.status)}</p>
+        <p>Start {String(campaign.startDate ?? "—").slice(0, 10)} · End {String(campaign.endDate ?? "—").slice(0, 10)} · Recipients {members.length}</p>
+        <p>Analytics: {Number(campaign.sentCount ?? 0)} sent of {members.length} recipients · {ready} send-ready · {suppressed} suppressed</p>
 
         <p>
-          Attribution model: {String(data.campaign.attribution)}.
+          Attribution model: {String(campaign.attribution)}.
           First touch is the label for this workspace.
         </p>
-
-        <p>
-          {ready} send-ready · {data.members.length - ready} suppressed
-        </p>
-
-        {data.members.map((row) => {
-          const member = row as {
-            id: string;
-            name: string;
-            email: string;
-            consent: string;
-            status: string;
-            stage: string;
-          };
-
-          return (
-            <ConfirmForm
-              key={member.id}
-              action={updateCampaignMemberStage}
-              title="Save this campaign member?"
-              message="This updates the member stage."
-              confirmLabel="Save"
-            >
-              <input
-                type="hidden"
-                name="memberId"
-                value={member.id}
-              />
-
-              <span>
-                {member.name} · {member.email} · consent {member.consent}
-              </span>
-
-              <select
-                name="stage"
-                defaultValue={member.stage}
-                aria-label={`Stage for ${member.name}`}
-              >
-                <option value="New">New</option>
-                <option value="Suppressed">Suppressed</option>
-              </select>
-
-              <Pill value={member.status} />
-
-              <button
-                className="btn-ghost"
-                type="submit"
-              >
-                Save
-              </button>
-            </ConfirmForm>
-          );
-        })}
       </article>
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              {["Contact", "Email", "Consent", "Status", "Reason"].map((item) => <th key={item}>{item}</th>)}
+              {writable ? <th>Actions</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {members.length === 0 ? <tr><td colSpan={writable ? 6 : 5}>No recipients yet.</td></tr> : members.map((member) => {
+              const manual = member.stage === "Suppressed";
+              return (
+                <tr key={member.id}>
+                  <td>{member.name}</td>
+                  <td>{member.email || "—"}</td>
+                  <td>{consentLabel(member.consent)}</td>
+                  <td><Pill value={member.status} /></td>
+                  <td>{member.reason ?? "—"}</td>
+                  {writable ? (
+                    <td>
+                      {member.canToggle ? (
+                        <ConfirmForm
+                          action={updateCampaignMemberStage}
+                          title={manual ? "Include this recipient?" : "Suppress this recipient?"}
+                          message={manual ? `${member.name} will receive this campaign.` : `${member.name} will not receive this campaign.`}
+                          confirmLabel={manual ? "Include" : "Suppress"}
+                        >
+                          <input type="hidden" name="memberId" value={member.id} />
+                          <input type="hidden" name="stage" value={manual ? "New" : "Suppressed"} />
+                          <button className="btn-ghost" type="submit" aria-label={`${manual ? "Include" : "Suppress"} ${member.name}`}>
+                            {manual ? "Include" : "Suppress"}
+                          </button>
+                        </ConfirmForm>
+                      ) : "—"}
+                    </td>
+                  ) : null}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -1,8 +1,11 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { all, one, run } from "@/db";
+import { one, run } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
+import { campaignMembers } from "@/lib/campaign-members";
+import { NO_RECIPIENTS_ERROR, campaignStatus, ineligibleReason, isConsent, parseConsent } from "@/lib/campaigns";
 import { websiteDomain } from "@/lib/crm-options";
 import { spreadsheetObjects } from "@/lib/spreadsheet";
 import { sendMail } from "@/lib/mail";
@@ -32,7 +35,7 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
   }
   if (!parsed.records.length) return { error: "The file has no data rows." };
   const map = Object.fromEntries(
-    ["name", "firstName", "lastName", "company", "email", "phone", "title", "industry", "website", "country", "region", "type", "linkedin", "source", "ownerEmail", "revenue", "address", "stage"].map((key) => [
+    ["name", "firstName", "lastName", "company", "email", "phone", "title", "industry", "website", "country", "region", "type", "linkedin", "source", "ownerEmail", "revenue", "address", "stage", "consent"].map((key) => [
       key,
       text(formData.get(`map_${key}`)),
     ]),
@@ -122,7 +125,7 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
       }
       await run(
         `insert into contacts (id, tenant_id, account_id, name, first_name, last_name, title, email, phone, linkedin_url, source, stage, website, industry, country, owner_id, consent, created_at, updated_at, version)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, 1)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         nid("con"),
         user.tenantId,
         accountId,
@@ -141,6 +144,7 @@ export async function importRecords(_prev: ActionState, formData: FormData): Pro
         (mapped(record, map, "ownerEmail")
           ? (await one<{ id: string }>(`select id from users where tenant_id = ? and lower(email) = lower(?)`, user.tenantId, mapped(record, map, "ownerEmail")))?.id
           : null) || user.id,
+        parseConsent(mapped(record, map, "consent")),
         now,
         now,
       );
@@ -176,9 +180,18 @@ export async function bulkUpdate(_prev: ActionState, formData: FormData): Promis
   const ownerId = text(formData.get("ownerId"));
   const listName = text(formData.get("listName"));
   const campaignId = text(formData.get("campaignId"));
+  const consent = kind === "contacts" ? text(formData.get("consent")) : "";
   if (!ids.length) return { error: "Select at least one record." };
+  if (kind !== "accounts" && kind !== "contacts") return { error: "These records cannot be updated in bulk." };
   if (kind === "accounts" && !canWrite(user.role, "accounts")) return { error: "You cannot update these accounts." };
   if (kind === "contacts" && !canWrite(user.role, "contacts")) return { error: "You cannot update these contacts." };
+  if (consent && !isConsent(consent)) return { error: "Choose a valid consent value." };
+  if (campaignId && kind === "contacts") {
+    if (!canWrite(user.role, "campaigns")) return { error: "You do not have access to edit campaigns." };
+    const campaign = await one(`select id from campaigns where id = ? and tenant_id = ?`, campaignId, user.tenantId);
+    if (!campaign) return { error: "Choose a campaign in this workspace." };
+  }
+  const notes: string[] = [];
   if (ownerId) {
     const owner = await one(`select id from users where id = ? and tenant_id = ? and status = 'active'`, ownerId, user.tenantId);
     if (!owner) return { error: "Choose an owner in this workspace." };
@@ -203,56 +216,78 @@ export async function bulkUpdate(_prev: ActionState, formData: FormData): Promis
       );
     }
   }
+  if (consent) {
+    let changedCount = 0;
+    for (const id of ids) {
+      // Opt-outs and do-not-contact choices can only be reversed on the individual contact.
+      const guard = consent === "opted_in" || consent === "unknown" ? ` and consent not in ('opted_out', 'dnc')` : "";
+      const result = await run(
+        `update contacts set consent = ?, updated_at = ?, version = version + 1 where id = ? and tenant_id = ?${guard}`,
+        consent,
+        nowIso(),
+        id,
+        user.tenantId,
+      );
+      changedCount += Number(result.changes);
+    }
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "contact", recordId: user.tenantId, summary: `Set consent to ${consent} for ${changedCount} contact(s).` });
+    notes.push(`Consent updated for ${changedCount}.`);
+    if (changedCount < ids.length) notes.push(`${ids.length - changedCount} opted-out or do-not-contact record(s) were left unchanged.`);
+  }
   if (campaignId && kind === "contacts") {
-    const campaign = await one(`select id from campaigns where id = ? and tenant_id = ?`, campaignId, user.tenantId);
-    if (!campaign) return { error: "Choose a campaign in this workspace." };
+    let added = 0;
+    let suppressed = 0;
     for (const id of ids) {
       const existing = await one(`select id from campaign_members where campaign_id = ? and contact_id = ?`, campaignId, id);
       if (existing) continue;
-      const contact = await one<{ consent: string }>(`select consent from contacts where id = ? and tenant_id = ?`, id, user.tenantId);
+      const contact = await one<{ email: string | null; consent: string }>(`select email, consent from contacts where id = ? and tenant_id = ?`, id, user.tenantId);
       if (!contact) continue;
+      const blocked = Boolean(ineligibleReason(contact));
       await run(
-        `insert into campaign_members (id, campaign_id, contact_id, status, stage) values (?, ?, ?, ?, ?)`,
+        `insert into campaign_members (id, campaign_id, contact_id, status, stage) values (?, ?, ?, ?, 'New')`,
         nid("cm"),
         campaignId,
         id,
-        contact.consent === "opted_out" ? "Suppressed" : "Ready",
-        contact.consent === "opted_out" ? "Suppressed" : "New",
+        blocked ? "Suppressed" : "Ready",
       );
+      added += 1;
+      if (blocked) suppressed += 1;
     }
+    notes.push(`Added ${added} to the campaign${suppressed ? ` (${suppressed} suppressed)` : ""}.`);
   }
-  redirect(`/${kind}?notice=${encodeURIComponent(`Updated ${ids.length} record(s).`)}`);
+  if (consent || campaignId) revalidatePath("/campaigns", "layout");
+  redirect(`/${kind}?notice=${encodeURIComponent([`Updated ${ids.length} record(s).`, ...notes].join(" "))}`);
 }
 
 export async function sendCampaign(formData: FormData) {
   const user = await getCurrentUser();
   if (!canWrite(user.role, "campaigns")) redirect("/campaigns");
   const id = text(formData.get("id"));
-  const campaign = await one<{ id: string; name: string; templateSubject: string | null; templateBody: string | null; fromEmail: string | null }>(
-    `select id, name, template_subject, template_body, from_email from campaigns where id = ? and tenant_id = ?`,
+  const campaign = await one<{ id: string; name: string; status: string; templateSubject: string | null; templateBody: string | null; fromEmail: string | null }>(
+    `select id, name, status, template_subject, template_body, from_email from campaigns where id = ? and tenant_id = ?`,
     id,
     user.tenantId,
   );
   if (!campaign) redirect("/campaigns?notice=Campaign not found");
-  const members = await all<{ email: string | null; name: string; consent: string; status: string }>(
-    `select c.email, c.name, c.consent, m.status
-     from campaign_members m join contacts c on c.id = m.contact_id
-     where m.campaign_id = ?`,
-    id,
-  );
+  const members = (await campaignMembers(user.tenantId, id)).filter((member) => member.status === "Ready" && member.email);
+  if (!members.length) redirect(`/campaigns/${id}?notice=${encodeURIComponent(NO_RECIPIENTS_ERROR)}`);
+  if (campaignStatus(campaign.status, members.length) === "Draft") {
+    redirect(`/campaigns/${id}?notice=${encodeURIComponent("Activate this campaign before sending it.")}`);
+  }
   let sent = 0;
   for (const member of members) {
-    if (!member.email || member.consent === "opted_out" || member.consent === "dnc" || member.status === "Suppressed") continue;
     const result = await sendMail({
-      to: member.email,
+      to: String(member.email).trim(),
       subject: campaign.templateSubject || campaign.name,
       text: (campaign.templateBody || `Hello ${member.name},\n\n${campaign.name}`).replaceAll("{{name}}", member.name),
     });
     if (result.ok) sent += 1;
   }
+  if (!sent) redirect(`/campaigns/${id}?notice=${encodeURIComponent("No emails were sent. Check the SMTP settings and try again.")}`);
   await run(`update campaigns set sent_count = ?, status = 'Sent', updated_at = ? where id = ? and tenant_id = ?`, sent, nowIso(), id, user.tenantId);
   await audit({ tenantId: user.tenantId, actorId: user.id, action: "campaign_sent", recordType: "campaign", recordId: id, summary: `Sent campaign ${campaign.name} to ${sent} contact(s).` });
-  redirect(`/campaigns/${id}?notice=${encodeURIComponent(sent ? `Sent to ${sent} contact(s).` : "No emails were sent. Check SMTP settings and contact consent.")}`);
+  revalidatePath("/campaigns");
+  redirect(`/campaigns/${id}?notice=${encodeURIComponent(`Sent to ${sent} contact(s).`)}`);
 }
 
 export async function updateProfile(_prev: ActionState, formData: FormData): Promise<ActionState> {

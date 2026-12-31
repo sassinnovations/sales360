@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { bulkUpdate } from "@/lib/actions/ops";
+import { CONSENT_OPTIONS } from "@/lib/campaigns";
 
 export function BulkActions({
   kind,
@@ -16,7 +17,11 @@ export function BulkActions({
   return (
     <div className="card stack">
       {state?.error ? <p className="warn">{state.error}</p> : null}
-      <p className="muted">Select rows, then reassign the owner, add them to a list, or attach contacts to a campaign.</p>
+      <p className="muted">
+        {kind === "contacts"
+          ? "Select rows, then reassign the owner, add them to a list, set consent, or attach them to a campaign."
+          : "Select rows, then reassign the owner or add them to a list."}
+      </p>
       <div className="toolbar">
         <select name="ownerId" form="bulk-form" defaultValue="" aria-label="Assign owner">
           <option value="">Assign owner</option>
@@ -26,9 +31,17 @@ export function BulkActions({
         </select>
         <input name="listName" form="bulk-form" placeholder="List name" aria-label="List name" />
         {kind === "contacts" ? (
+          <select name="consent" form="bulk-form" defaultValue="" aria-label="Set consent">
+            <option value="">Set consent</option>
+            {CONSENT_OPTIONS.map((item) => (
+              <option key={item.value} value={item.value}>{item.label}</option>
+            ))}
+          </select>
+        ) : null}
+        {kind === "contacts" && campaigns ? (
           <select name="campaignId" form="bulk-form" defaultValue="" aria-label="Campaign">
             <option value="">Add to campaign</option>
-            {(campaigns ?? []).map((campaign) => (
+            {campaigns.map((campaign) => (
               <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
             ))}
           </select>
